@@ -1,0 +1,3542 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <title>Interventionell Radiologi v8.24.2</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .low-stock { background-color: #fff1f2 !important; }
+.stat-card { background: white; border: 0.5px solid #e2e8f0; border-radius: 16px; padding: 18px 22px; text-align: center; }
+        .stat-card-label { font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 500; }
+        .stat-card-value { font-size: 30px; font-weight: 600; margin-top: 6px; color: #1e293b; }
+        .stat-card-value.green { color: #059669; }
+        .stat-card-value.red { color: #dc2626; }
+        .sync-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+        .sync-ok { background-color: #10b981; }
+        .sync-pending { background-color: #f59e0b; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .clickable-row { cursor: pointer; transition: all 0.15s ease; }
+        .clickable-row:hover { background-color: #f8fafc; }
+        .tab-active { border-bottom: 4px solid #059669; color: #059669; font-weight: 700; }
+        .btn-stable { height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: 0.4px; transition: all 0.2s; }
+        .status-beställd { background-color: #fef3c7; color: #92400e; }
+        .status-inlevererad { background-color: #d1fae5; color: #065f46; }
+        .order-summary-item { transition: all 0.2s; }
+        .supplier-filter { transition: all 0.2s ease; }
+        .qty-input { width: 72px; text-align: center; font-weight: 600; border: 2px solid #e2e8f0; border-radius: 12px; }
+        .scan-active { box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.5); }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+<!-- LOGIN MODAL -->
+<div id="loginModal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999]">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md border border-slate-200 p-10" onclick="event.stopPropagation()">
+        <div class="text-center mb-8">
+            <div class="w-20 h-20 bg-emerald-600 text-white rounded-2xl flex items-center justify-center text-5xl mx-auto shadow-lg">🏥</div>
+            <h1 class="text-3xl font-black mt-6 text-slate-800">Interventionell Radiologi</h1>
+            <p class="text-slate-500 mt-1">v8.24.2 - Inloggning</p>
+        </div>
+        
+        <div class="space-y-6">
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-widest text-slate-500 mb-2">Användarnamn (6 siffror)</label>
+                <input id="loginUsername" type="text" maxlength="6" inputmode="numeric" 
+                       class="w-full border border-slate-300 rounded-2xl px-6 py-5 text-lg outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-widest text-slate-500 mb-2">Lösenord</label>
+                <input id="loginPassword" type="password" 
+                       class="w-full border border-slate-300 rounded-2xl px-6 py-5 text-lg outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500">
+            </div>
+            <button onclick="attemptLogin()" 
+                    class="w-full py-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl text-lg transition-all">
+                Logga in
+            </button>
+        </div>
+        
+        <div id="loginError" class="text-red-600 text-center mt-6 text-sm font-medium hidden"></div>
+    </div>
+</div>
+
+<div class="max-w-7xl mx-auto p-4 md:p-8">
+    <div class="flex flex-col md:flex-row items-center justify-between mb-8 gap-6">
+        <div class="flex items-center gap-5">
+            <div class="w-16 h-16 bg-emerald-600 text-white rounded-2xl flex items-center justify-center text-3xl shadow-lg">🏥</div>
+            <div>
+                <h1 class="text-3xl font-black tracking-tighter text-slate-800" id="mainTitle">Interventionell Radiologi</h1>
+                <div class="flex items-center mt-1">
+                    <span id="syncStatus" class="sync-dot sync-ok"></span>
+                    <p class="text-emerald-600 font-bold uppercase text-xs tracking-widest">v8.24.2 <span id="lastUpdated" class="text-slate-400 normal-case font-normal tracking-normal"></span></p>
+
+                </div>
+            </div>
+        </div>
+<div class="flex items-center gap-3">
+    <!-- Alltid synliga primära knappar -->
+    <button onclick="toggleLager()" class="btn-stable px-6 bg-emerald-600 text-white shadow-md hover:bg-emerald-700">📦 Lager</button>
+    <button onclick="exportExcel()" class="btn-stable px-6 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 shadow-sm">📥 Export</button>
+<!-- Scanna-knapp alltid synlig -->
+    <button onclick="startScanMode()" class="btn-stable px-6 bg-violet-600 text-white shadow-md hover:bg-violet-700">📡 Skanna</button>
+    <!-- Hamburgermeny -->
+    <div class="relative" id="hamburgerWrapper">
+        <button onclick="toggleHamburger()" 
+                class="btn-stable w-14 bg-slate-800 text-white shadow-md hover:bg-slate-700 flex flex-col items-center justify-center gap-1.5">
+            <span class="block w-5 h-0.5 bg-white rounded"></span>
+            <span class="block w-5 h-0.5 bg-white rounded"></span>
+            <span class="block w-5 h-0.5 bg-white rounded"></span>
+        </button>
+
+        <!-- Dropdown-meny -->
+        <div id="hamburgerMenu" class="hidden absolute right-0 top-16 bg-white rounded-2xl shadow-2xl border border-slate-100 w-64 z-[300] overflow-hidden">
+            <div class="p-2">
+                <button onclick="openAddModal(); closeHamburger()" 
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-50 text-left text-sm font-medium text-slate-700">
+                    ➕ <span>Ny artikel</span>
+                </button>
+                <label class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-50 text-left text-sm font-medium text-slate-700 cursor-pointer">
+                    📂 <span>Importera Excel</span>
+                    <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleFileUpload(event); closeHamburger()">
+                </label>
+                <div class="border-t border-slate-100 my-1"></div>
+                <button onclick="startScanMode(); closeHamburger()" 
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-50 text-left text-sm font-medium text-slate-700">
+                    📡 <span>Skanna artikel</span>
+                </button>
+
+                <button onclick="openTemplateSettings(); closeHamburger()" 
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-50 text-left text-sm font-medium text-slate-700">
+                    📋 <span>Beställningsmall</span>
+                </button>
+<button onclick="openSupplierManager(); closeHamburger()" 
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-50 text-left text-sm font-medium text-slate-700">
+                    🏢 <span>Hantera leverantörer</span>
+                </button>
+                <button onclick="showUserManagement(); closeHamburger()" id="adminBtn"
+                        class="hidden w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-50 text-left text-sm font-medium text-slate-700">
+                    👤 <span>Hantera användare</span>
+                </button>
+                <label id="pdfImportBtn" class="hidden w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-50 text-left text-sm font-medium text-slate-700 cursor-pointer">
+                    📄 <span>Importera PDF</span>
+                    <input type="file" id="pdfInput" accept=".pdf" class="hidden" onchange="handlePdfImport(event)">
+                </label>
+                <div class="border-t border-slate-100 my-1"></div>
+                <button onclick="logout(); closeHamburger()" 
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-red-50 text-left text-sm font-medium text-red-600">
+                    🚪 <span>Logga ut</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>                        
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+        
+        <div class="stat-card">
+            <p class="stat-card-label">Antal artiklar</p>
+            <p id="totalCount" class="stat-card-value">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="stat-card-label">Totalt värde</p>
+            <p id="totalValue" class="stat-card-value green">0 kr</p>
+        </div>
+        <div onclick="showOrderModal()" class="stat-card cursor-pointer hover:bg-red-50 transition-all" style="border-bottom: 3px solid #dc2626;">
+            <p class="stat-card-label">⚠ Lågt saldo</p>
+            <p id="lowCount" class="stat-card-value red">0</p>
+        </div>
+    </div>
+    <div class="flex gap-10 mb-8 border-b border-slate-200 font-bold text-sm">
+        <button onclick="switchTab('inventory')" id="tabInv" class="pb-4 tab-active">LAGERLISTA</button>
+        <button onclick="switchTab('orders')" id="tabOrd" class="pb-4 text-slate-400">Beställningar / Inleverans</button>
+    </div>
+    <div id="sectionInventory">
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 mb-6">
+<div class="mb-2"></div>            
+           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+    <!-- Leverantör -->
+    <div>
+        <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Filtrera på leverantör</label>
+        <select id="supplierFilter" onchange="render()" class="supplier-filter w-full border border-slate-200 rounded-xl px-4 py-3 text-sm bg-white focus:border-emerald-300 focus:outline-none">
+            <option value="">Alla leverantörer</option>
+        </select>
+    </div>
+
+    <!-- NY: Enhet / Lagerplats (Malmö & Lund) -->
+    <div>
+        <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Enhet / Lagerplats</label>
+        <select id="locationFilter" onchange="changeLocationFilter()" class="supplier-filter w-full border border-slate-200 rounded-xl px-4 py-3 text-sm bg-white focus:border-emerald-300 focus:outline-none">
+            <option value="">Alla enheter (totalt saldo)</option>
+            <option value="Malmö">Malmö</option>
+            <option value="Lund">Lund</option>
+        </select>
+    </div>
+
+    <!-- Sök -->
+    <div>
+        <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Sök på produkt, leverantör eller artikelnummer</label>
+        <input id="search" placeholder="Sök..." onkeyup="render()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-emerald-300">
+    </div>
+</div>        </div>
+        <div id="lagerContainer" class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+            <table class="w-full">
+                <thead>
+                    <tr class="bg-slate-50 text-xs font-bold uppercase text-slate-400 tracking-widest border-b">
+                        <th class="px-6 py-5 text-left">Produkt</th>
+                                                <th class="px-6 py-5 text-center">Pris/st</th>
+                        <th class="px-6 py-5 text-center">Saldo</th>
+                        <th class="px-6 py-5 text-right">Ändra</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody" class="text-sm divide-y"></tbody>
+            </table>
+        </div>
+    </div>
+    <div id="sectionOrders" class="hidden">
+        <div class="bg-white rounded-3xl shadow-sm border border-slate-100 p-8">
+            <div class="flex justify-between items-center mb-8">
+                <h2 class="text-2xl font-bold">Beställningar & Inleverans</h2>
+                <div class="flex gap-3">
+                    <button onclick="createNewOrder()" class="btn-stable px-8 bg-emerald-600 text-white shadow-md">➕ Ny beställning</button>
+                    <button onclick="showHistoryModal()" class="btn-stable px-8 bg-slate-600 text-white shadow-md">📜 Beställningshistorik</button>
+                </div>
+            </div>
+            <div id="ordersContainer" class="space-y-4"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Ny beställning modal -->
+<div id="newOrderModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[60] p-4" onclick="if(event.target===this) closeNewOrderModal()">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-7xl h-[94vh] overflow-hidden flex flex-col border border-slate-200" onclick="event.stopPropagation()">
+        <!-- Header - samma stil som editModal -->
+        <div class="flex justify-between items-center border-b px-8 py-6 bg-slate-50">
+            <h3 class="text-3xl font-black text-slate-800">Ny beställning</h3>
+            <button onclick="closeNewOrderModal()" 
+                    class="w-10 h-10 flex items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-2xl">
+                ✕
+            </button>
+        </div>
+        
+        <div class="flex flex-1 overflow-hidden">
+            <!-- Vänster sida - artiklar -->
+            <div class="flex-1 flex flex-col border-r p-8 overflow-hidden">
+                <div class="flex gap-3 mb-6">
+                    <select id="orderSupplierSelect" onchange="filterOrderItems()" 
+                            class="flex-1 border border-slate-300 rounded-2xl px-5 py-4 text-base bg-white focus:border-emerald-500 focus:outline-none">
+                        <option value="">Välj leverantör...</option>
+                    </select>
+                    <input type="text" id="orderSearch" placeholder="Sök artikel..." 
+                           oninput="filterOrderItems()" 
+                           class="flex-1 border border-slate-300 rounded-2xl px-5 py-4 outline-none text-base focus:border-emerald-500">
+                </div>
+
+                <div id="orderItemsList" class="flex-1 overflow-auto space-y-3 pr-4 custom-scroll"></div>
+            </div>
+            
+            <!-- Höger sida - sammanfattning -->
+            <div class="w-96 bg-slate-50 flex flex-col">
+                <div class="p-8 border-b bg-white">
+                    <h4 class="font-bold text-lg mb-4">Beställningssammanfattning</h4>
+                    <div id="orderSummary" class="space-y-4 max-h-[55vh] overflow-auto pr-2"></div>
+                </div>
+                <div class="mt-auto p-8 border-t bg-white">
+                    <div class="flex justify-between text-lg font-semibold mb-6">
+                        <span>Totalt antal artiklar:</span>
+                        <span id="summaryTotalQty" class="font-black text-emerald-600">0</span>
+                    </div>
+                    <button onclick="saveNewOrder()" 
+                            class="w-full py-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl text-lg mb-3">
+                        Spara & Skicka beställning
+                    </button>
+                    <button onclick="exportOrderAsExcel()" 
+                            class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-2xl mb-2">
+                        📊 Exportera som Excel
+                    </button>
+                    <button onclick="exportOrderAsPDF()" 
+                            class="w-full py-4 bg-rose-600 hover:bg-rose-700 text-white font-medium rounded-2xl">
+                        📄 Exportera som PDF
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Template Settings Modal -->
+<div id="templateSettingsModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[70] p-4" onclick="if(event.target===this) closeTemplateSettings()">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg border border-slate-200 max-h-[90vh] overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <!-- Header - enhetlig med övriga modaler -->
+        <div class="flex justify-between items-center border-b px-8 py-6 bg-slate-50">
+            <h3 class="text-3xl font-black text-slate-800">Inställningar för beställningsmall</h3>
+            <button onclick="closeTemplateSettings()" 
+                    class="w-10 h-10 flex items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-2xl">
+                ✕
+            </button>
+        </div>
+        
+        <div class="flex-1 overflow-y-auto p-8 space-y-6 custom-scroll">
+            <div class="bg-slate-100 p-5 rounded-2xl">
+                <p class="font-bold text-emerald-700">Inställningar för: <span id="templateLocationTitle" class="text-slate-900"></span></p>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Företag / Kliniknamn</label>
+                <input type="text" id="templateClinic" class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none">
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Kontaktperson</label>
+                <input type="text" id="templateContact" class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none">
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Telefon</label>
+                    <input type="text" id="templatePhone" class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">E-post</label>
+                    <input type="text" id="templateEmail" class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none">
+                </div>
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Leveransadress</label>
+                <textarea id="templateAddress" rows="3" class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none"></textarea>
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Fakturaadress</label>
+                <textarea id="templateInvoiceAddress" rows="3" class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none"></textarea>
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Övrig information</label>
+                <textarea id="templateExtra" rows="2" class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none"></textarea>
+            </div>
+        </div>
+
+        <!-- Footer knappar -->
+        <div class="border-t px-8 py-6 bg-white flex gap-3">
+            <button onclick="saveTemplateSettings()" 
+                    class="flex-1 py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl">
+                Spara inställningar
+            </button>
+            <button onclick="closeTemplateSettings()" 
+                    class="flex-1 py-4 border border-slate-300 text-slate-500 font-medium rounded-2xl hover:bg-slate-50">
+                Avbryt
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Modal - Förbättrad layout -->
+<div id="editModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onclick="if(event.target===this) closeModal()">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl max-h-[95vh] overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <div class="px-6 py-4 border-b flex justify-between items-center bg-slate-50">
+            <h3 class="text-base font-semibold text-slate-800">Artikeldetaljer</h3>
+            <button onclick="closeModal()" class="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100">✕</button>
+        </div>
+        
+        <div class="flex-1 overflow-auto p-6 space-y-5 custom-scroll">
+            <div><label class="block text-xs font-bold uppercase text-slate-500 mb-1">Produktnamn</label>
+                <input type="text" id="editName" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium">
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantör (välj eller skriv ny)</label>
+                    <select id="editSupplierSelect" onchange="fillSupplierInfo()" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium bg-white">
+                        <option value="">Ny leverantör...</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Artikelnummer</label>
+                    <input type="text" id="editArticle" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantör (fritt textfält)</label>
+                <input type="text" id="editSupplier" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium uppercase text-sm">
+            </div>
+
+            <!-- SALDO PER ENHET - Förbättrad -->
+            <div class="bg-slate-50 border border-slate-200 p-4 rounded-xl">
+                <p class="text-xs font-medium uppercase tracking-widest text-slate-400 mb-4">Saldo & larmnivå per enhet</p>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- Malmö -->
+                    <div>
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Malmö</label>
+                        <div class="flex gap-3">
+                            <input type="number" id="editStockMalmo" class="flex-1 border-2 border-slate-300 rounded-2xl px-5 py-4 text-center text-lg focus:border-emerald-500" placeholder="Saldo">
+                            <input type="number" id="editMinMalmo" class="w-24 border-2 border-red-200 rounded-2xl px-4 py-4 text-red-600 text-center focus:border-red-400" placeholder="Larm">
+                        </div>
+                    </div>
+                    <!-- Lund -->
+                    <div id="lundSection">
+                        <label class="block text-sm font-semibold text-slate-700 mb-2">Lund</label>
+                        <div class="flex gap-3">
+                            <input type="number" id="editStockLund" class="flex-1 border-2 border-slate-300 rounded-2xl px-5 py-4 text-center text-lg focus:border-emerald-500" placeholder="Saldo">
+                            <input type="number" id="editMinLund" class="w-24 border-2 border-red-200 rounded-2xl px-4 py-4 text-red-600 text-center focus:border-red-400" placeholder="Larm">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <input type="hidden" id="editUnit" value="st">
+            <input type="hidden" id="editPiecesPerPack" value="1">
+            <div><label class="block text-xs font-bold uppercase text-slate-500 mb-1">Pris per enhet (kr)</label>
+                <input type="number" step="0.01" id="editPricePerUnit" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium" onkeyup="updateCalculatedPrice()">
+            </div>
+
+           <div class="bg-emerald-50 border border-emerald-100 p-4 rounded-xl flex justify-between items-center">
+                <p class="text-xs font-medium text-emerald-700">Pris per styck (beräknat)</p>
+                <p id="calculatedPrice" class="text-xl font-semibold text-emerald-600">0.00 kr</p>
+            </div>
+
+            <!-- Streckkod -->
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Streckkod (barcode)</label>
+                <div class="flex gap-3">
+                    <input type="text" id="editBarcode" class="flex-1 border border-slate-300 rounded-2xl px-5 py-4 font-medium">
+                    <button onclick="startBarcodeScanInEdit()" class="px-8 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl font-medium">📡 Scanna</button>
+                </div>
+            </div>
+
+            <!-- Leverantörsinformation -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div><label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantör e-post</label>
+                    <input type="email" id="editSupplierEmail" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium">
+                </div>
+
+                <div><label class="block text-xs font-bold uppercase text-slate-500 mb-1">Kontaktperson</label>
+                    <input type="text" id="editSupplierContact" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantör telefon</label>
+                    <input type="tel" id="editSupplierPhone" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantör adress</label>
+                    <input type="text" id="editSupplierAddress" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium">
+                </div>
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Övrigt (leverantör)</label>
+                <textarea id="editSupplierExtra" rows="2" class="w-full border border-slate-300 rounded-2xl px-5 py-4 font-medium"></textarea>
+            </div>
+        </div>
+<div class="bg-amber-50 border border-amber-100 p-4 rounded-xl">
+                <label class="block text-xs font-medium uppercase tracking-widest text-amber-700 mb-2">📝 Anteckning / Kommentar</label>
+                <textarea id="editNote" rows="2" placeholder="T.ex. 'Beställ alltid 10 st', 'Lång leveranstid', 'Fråga Anders'..." class="w-full border border-amber-200 rounded-xl px-4 py-3 text-sm bg-white focus:outline-none focus:border-amber-400"></textarea>
+            </div>
+
+        <!-- Footer knappar - nu alltid synliga -->
+
+        <div class="border-t px-6 py-4 bg-white flex flex-col gap-3">
+            <button onclick="saveItem()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm">Spara ändringar</button>
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="closeModal()" class="py-2.5 text-slate-500 text-sm font-medium border border-slate-200 rounded-xl hover:bg-slate-50">Avbryt</button>
+                <button onclick="deleteItem()" class="py-2.5 text-red-600 text-sm font-medium border border-red-200 rounded-xl hover:bg-red-50">Radera artikel</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Radera artikel modal -->
+<div id="deleteModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[90] p-4" onclick="if(event.target===this) closeDeleteModal()">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm border border-slate-200" onclick="event.stopPropagation()">
+        <!-- Header -->
+        <div class="flex justify-between items-center border-b px-8 py-6 bg-slate-50">
+            <h3 class="text-3xl font-black text-red-600">🗑 Radera artikel</h3>
+            <button onclick="closeDeleteModal()" 
+                    class="w-10 h-10 flex items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-2xl">
+                ✕
+            </button>
+        </div>
+        
+        <div class="p-8 text-center">
+            <div class="w-16 h-16 bg-red-100 rounded-2xl flex items-center justify-center text-4xl mx-auto mb-6">🗑</div>
+            <h3 class="text-xl font-black text-slate-800 mb-2">Är du säker?</h3>
+            <p class="text-slate-500 mb-2">Du håller på att permanent radera:</p>
+            <p id="deleteItemName" class="font-bold text-slate-800 text-lg"></p>
+            
+            <p class="text-xs text-red-600 mt-6">Detta går inte att ångra.</p>
+        </div>
+        
+        <!-- Footer -->
+        <div class="border-t px-8 py-6 bg-white flex flex-col gap-3">
+            <button onclick="confirmDeleteItem()" 
+                    class="w-full py-4 bg-red-600 hover:bg-red-700 text-white font-bold rounded-2xl">
+                Ja, radera permanent
+            </button>
+            <button onclick="closeDeleteModal()" 
+                    class="w-full py-4 border border-slate-300 text-slate-500 font-medium rounded-2xl hover:bg-slate-50">
+                Avbryt
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Low stock modal -->
+<div id="orderModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onclick="if(event.target===this) closeOrderModal()">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md border border-slate-200" onclick="event.stopPropagation()">
+        <!-- Header -->
+        <div class="flex justify-between items-center border-b px-8 py-6 bg-slate-50">
+            <h3 class="text-3xl font-black text-red-600">⚠️ Lågt lagersaldo</h3>
+            <button onclick="closeOrderModal()" 
+                    class="w-10 h-10 flex items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-2xl">
+                ✕
+            </button>
+        </div>
+        
+        <div class="p-8">
+            <div id="orderListContent" class="max-h-[55vh] overflow-auto space-y-3 pr-2 custom-scroll"></div>
+        </div>
+        
+        <!-- Footer -->
+        <div class="border-t px-8 py-6 bg-white">
+            <button onclick="closeOrderModal()" 
+                    class="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl text-lg">
+                Stäng
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- History modal -->
+<div id="historyModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[65] p-4" onclick="if(event.target===this) closeHistoryModal()">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-4xl border border-slate-200 max-h-[90vh] overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <!-- Header -->
+        <div class="flex justify-between items-center border-b px-8 py-6 bg-slate-50">
+            <h3 class="text-3xl font-black text-slate-800">Beställningshistorik</h3>
+            <button onclick="closeHistoryModal()" 
+                    class="w-10 h-10 flex items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-2xl">
+                ✕
+            </button>
+        </div>
+        
+        <div class="flex-1 overflow-auto p-8 custom-scroll" id="historyList">
+            <!-- Innehållet fylls dynamiskt via JavaScript -->
+        </div>
+        
+        <!-- Footer -->
+        <div class="border-t px-8 py-6 bg-white">
+            <button onclick="closeHistoryModal()" 
+                    class="w-full py-4 border border-slate-300 text-slate-500 font-medium rounded-2xl hover:bg-slate-50">
+                Stäng
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ADMIN MODAL - Hantera användare -->
+<div id="userManagementModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[80] p-4" onclick="if(event.target===this) closeUserModal()">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg border border-slate-200 max-h-[90vh] overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <!-- Header -->
+        <div class="flex justify-between items-center border-b px-8 py-6 bg-slate-50">
+            <h3 class="text-3xl font-black text-slate-800">👤 Hantera användare</h3>
+            <button onclick="closeUserModal()" 
+                    class="w-10 h-10 flex items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-2xl">
+                ✕
+            </button>
+        </div>
+        
+        <div class="flex-1 overflow-auto p-8 custom-scroll">
+            <div class="bg-slate-100 p-5 rounded-2xl mb-6">
+                <p class="font-medium text-slate-600">Endast för administratörer</p>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-4 mb-6">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Nytt användarnamn (6 siffror)</label>
+                    <input id="newUsername" maxlength="6" inputmode="numeric" 
+                           class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Lösenord</label>
+                    <input id="newPassword" type="password" 
+                           class="w-full border border-slate-300 rounded-2xl px-5 py-4 focus:border-emerald-500 focus:outline-none">
+                </div>
+            </div>
+            
+            <button onclick="addNewUser()" 
+                    class="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl mb-8">
+                ➕ Lägg till ny användare
+            </button>
+            
+            <div id="userList" class="space-y-3"></div>
+        </div>
+        
+        <!-- Footer -->
+        <div class="border-t px-8 py-6 bg-white">
+            <button onclick="closeUserModal()" 
+                    class="w-full py-4 border border-slate-300 text-slate-500 font-medium rounded-2xl hover:bg-slate-50">
+                Stäng
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- LEVERANTÖRSHANTERING MODAL -->
+<div id="supplierManagerModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[85] p-4" onclick="if(event.target===this) closeSupplierManager()">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <div class="px-6 py-4 border-b flex justify-between items-center bg-slate-50">
+            <h3 class="text-base font-semibold text-slate-800">🏢 Hantera leverantörer</h3>
+            <button onclick="closeSupplierManager()" class="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100">✕</button>
+        </div>
+
+        <div class="flex-1 overflow-auto p-6">
+            <div id="supplierList" class="space-y-3 mb-6"></div>
+<button onclick="importSuppliersFromItems()" class="w-full py-3 bg-blue-50 border border-blue-200 text-blue-600 hover:bg-blue-100 rounded-xl text-sm font-medium mb-3">
+                📥 Importera leverantörer från befintliga artiklar
+            </button>
+<button onclick="applySupplierInfoToAllItems()" class="w-full py-3 bg-amber-50 border border-amber-200 text-amber-600 hover:bg-amber-100 rounded-xl text-sm font-medium mb-3">
+                🔄 Applicera leverantörsinfo på alla artiklar
+            </button>
+            <button onclick="openNewSupplierForm()" class="w-full py-3 border-2 border-dashed border-slate-300 text-slate-400 hover:border-emerald-400 hover:text-emerald-600 rounded-xl text-sm font-medium transition-all">
+                ➕ Lägg till ny leverantör
+            </button>
+            <div id="newSupplierForm" class="hidden mt-4 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantörsnamn</label>
+                    <input type="text" id="newSupplierName" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400" placeholder="T.ex. MERMAID MEDICAL">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">E-post</label>
+                        <input type="email" id="newSupplierEmail" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Telefon</label>
+                        <input type="tel" id="newSupplierPhone" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Kontaktperson</label>
+                    <input type="text" id="newSupplierContact" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Adress</label>
+                    <input type="text" id="newSupplierAddress" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Övrigt</label>
+                    <textarea id="newSupplierExtra" rows="2" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400"></textarea>
+                </div>
+                <div class="flex gap-3">
+                    <button onclick="saveNewSupplier()" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm">Spara</button>
+                    <button onclick="document.getElementById('newSupplierForm').classList.add('hidden')" class="flex-1 py-2.5 border border-slate-300 text-slate-500 rounded-xl text-sm">Avbryt</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="border-t px-6 py-4 bg-white">
+            <button onclick="closeSupplierManager()" class="w-full py-2.5 border border-slate-300 text-slate-500 font-medium rounded-xl text-sm hover:bg-slate-50">Stäng</button>
+        </div>
+    </div>
+</div>
+
+<!-- REDIGERA LEVERANTÖR MODAL -->
+<div id="editSupplierModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[90] p-4" onclick="if(event.target===this) closeEditSupplierModal()">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-md overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <div class="px-6 py-4 border-b flex justify-between items-center bg-slate-50">
+            <h3 class="text-base font-semibold text-slate-800" id="editSupplierModalTitle">Redigera leverantör</h3>
+            <button onclick="closeEditSupplierModal()" class="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100">✕</button>
+        </div>
+        <div class="p-6 space-y-3">
+            <input type="hidden" id="editSupplierOriginalName">
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantörsnamn</label>
+                <input type="text" id="editSupplierNameField" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">E-post</label>
+                    <input type="email" id="editSupplierEmailField" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Telefon</label>
+                    <input type="tel" id="editSupplierPhoneField" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+                </div>
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Kontaktperson</label>
+                <input type="text" id="editSupplierContactField" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Adress</label>
+                <input type="text" id="editSupplierAddressField" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400">
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Övrigt</label>
+                <textarea id="editSupplierExtraField" rows="2" class="w-full border border-slate-300 rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-emerald-400"></textarea>
+            </div>
+        </div>
+        <div class="border-t px-6 py-4 bg-white flex gap-3">
+            <button onclick="saveEditedSupplier()" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm">Spara</button>
+            <button onclick="closeEditSupplierModal()" class="flex-1 py-2.5 border border-slate-300 text-slate-500 rounded-xl text-sm">Avbryt</button>
+        </div>
+    </div>
+</div>
+
+<!-- PDF IMPORT MODAL -->
+<div id="pdfImportModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[85] p-4" onclick="if(event.target===this) closePdfImportModal()">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <div class="px-8 py-6 border-b flex justify-between items-center bg-slate-50">
+            <h3 class="text-2xl font-black">📄 Importera beställnings-PDF</h3>
+            <button onclick="closePdfImportModal()" class="text-slate-400 hover:text-slate-600 text-3xl leading-none">✕</button>
+        </div>
+        <div id="pdfImportStatus" class="px-8 py-4 bg-purple-50 border-b text-sm text-purple-700 font-medium"></div>
+        <div class="px-8 py-4 border-b bg-white flex items-center gap-4">
+            <label class="text-xs font-bold uppercase text-slate-500 whitespace-nowrap">Leverantör:</label>
+            <select id="pdfSupplierSelect" class="flex-1 border border-slate-300 rounded-2xl px-4 py-2 text-sm bg-white">
+                <option value="">Välj leverantör...</option>
+            </select>
+        </div>
+        <div class="flex-1 overflow-auto p-8">
+            <div id="pdfImportPreview" class="space-y-3"></div>
+        </div>
+        <div class="border-t p-6 bg-white flex gap-3">
+            <button onclick="confirmPdfImport()" id="pdfConfirmBtn" class="hidden flex-1 py-4 bg-emerald-600 text-white font-bold rounded-2xl">✅ Skapa beställning</button>
+            <button onclick="closePdfImportModal()" class="flex-1 py-4 border border-slate-300 text-slate-500 font-medium rounded-2xl">Avbryt</button>
+        </div>
+    </div>
+</div>
+
+<!-- Universell bekräftelsemodal -->
+<div id="confirmModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-[200] p-4" onclick="if(event.target===this) document.getElementById('confirmModal').classList.add('hidden')">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm border border-slate-200" onclick="event.stopPropagation()">
+        <!-- Header -->
+        <div class="flex justify-between items-center border-b px-8 py-6 bg-slate-50">
+            <h3 id="confirmTitle" class="text-3xl font-black text-slate-800"></h3>
+            <button onclick="document.getElementById('confirmModal').classList.add('hidden')" 
+                    class="w-10 h-10 flex items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-2xl">
+                ✕
+            </button>
+        </div>
+        
+        <div class="p-8 text-center">
+            <div id="confirmIcon" class="w-16 h-16 mx-auto mb-6 text-5xl"></div>
+            <p id="confirmMessage" class="text-slate-600 text-[17px] leading-relaxed whitespace-pre-line"></p>
+        </div>
+        
+        <!-- Footer med knappar -->
+        <div id="confirmButtons" class="border-t px-8 py-6 bg-white flex flex-col gap-3">
+            <!-- Knappar fylls dynamiskt via JavaScript -->
+        </div>
+    </div>
+</div>
+
+<input id="barcodeScanInput" class="hidden" autocomplete="off" style="position:absolute; top:-9999px; left:-9999px;">
+
+<script>
+// ==================== FIREBASE ====================
+const firebaseConfig = {
+    apiKey: "AIzaSyCkVhXor_OIRAE3qTP4MAn0hD_XmrzeK4c",
+    authDomain: "gastrolager-80c59.firebaseapp.com",
+    projectId: "gastrolager-80c59",
+    storageBucket: "gastrolager-80c59.firebasestorage.app",
+    messagingSenderId: "619261124820",
+    appId: "1:619261124820:web:ac1cc92622f9a1a6a75b41"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const itemsCol = db.collection('items');
+const ordersCol = db.collection('orders');
+let items = [];
+// ===================== FLERA ENHETER =====================
+const locations = ["Malmö", "Lund"];           // Dina två enheter
+let currentLocationFilter = "";                 // "" = visa alla (totalt saldo)
+let currentUserLocation = "";
+let currentEditId = null;
+let currentOrderItems = [];
+let allOrders = [];
+let openSuppliers = new Set();
+
+
+// ==================== MALL-INSTÄLLNINGAR (nu sparas i Firebase) ====================
+let templateSettings = {
+    Malmö: {
+        clinic: "Interventionell Radiologi – Malmö",
+        contact: "",
+        phone: "",
+        email: "",
+        address: "",
+        invoiceAddress: "",
+        extra: ""
+    },
+    Lund: {
+        clinic: "Interventionell Radiologi – Lund",
+        contact: "",
+        phone: "",
+        email: "",
+        address: "",
+        invoiceAddress: "",
+        extra: ""
+    }
+};
+
+// Ladda mall från Firebase när sidan startar
+async function loadTemplateSettings() {
+    try {
+        const doc = await db.collection('settings').doc('template').get();
+        if (doc.exists) {
+            const data = doc.data();
+            if (data.Malmö && data.Lund) {
+                templateSettings = data;
+            }
+        } else {
+            await db.collection('settings').doc('template').set(templateSettings);
+        }
+    } catch (err) {
+        console.error("Fel vid laddning av mall:", err);
+    }
+}
+// Spara mall till Firebase (synkas på alla datorer)
+async function saveTemplateSettings() {
+    const location = currentUserLocation || "Malmö";
+
+    templateSettings[location] = {
+        clinic: document.getElementById("templateClinic").value.trim(),
+        contact: document.getElementById("templateContact").value.trim(),
+        phone: document.getElementById("templatePhone").value.trim(),
+        email: document.getElementById("templateEmail").value.trim(),
+        address: document.getElementById("templateAddress").value.trim(),
+        invoiceAddress: document.getElementById("templateInvoiceAddress").value.trim(),
+        extra: document.getElementById("templateExtra").value.trim()
+    };
+
+    try {
+        await db.collection('settings').doc('template').set(templateSettings);
+        showToast(`✅ Mall sparad för ${location} och synkad!`, "success");
+        closeTemplateSettings();
+    } catch (err) {
+        alert("Fel vid sparande: " + err.message);
+    }
+}
+function closeTemplateSettings() {
+    document.getElementById("templateSettingsModal").classList.add("hidden");
+}
+let selectedOrderSupplier = "";
+let supplierInfo = {};
+let isScanMode = false;
+let scannedBuffer = "";
+let scanTarget = null; // 'global' eller 'edit'
+
+// ==================== HJÄLPFUNKTIONER ====================
+function calculateUnitPrice(item) {
+    if (!item) return 0;
+    const pricePerUnit = item.pricePerUnit !== undefined ? item.pricePerUnit : (item.price || 0);
+    const unit = item.unit || "st";
+    const pieces = item.piecesPerPack || 1;
+    return (unit === "forpackning") ? pricePerUnit / pieces : pricePerUnit;
+}
+// Hjälpfunktioner för flera enheter
+function getTotalStock(stockObj) {
+    if (!stockObj || typeof stockObj !== "object") return 0;
+    return Object.values(stockObj).reduce((sum, qty) => sum + (parseInt(qty) || 0), 0);
+}
+
+function getStockForLocation(item, location) {
+    if (!item || !item.stock) return 0;
+    return parseInt(item.stock[location]) || 0;
+}
+function isLowStock(item) {
+    if (!item || !item.minLevel || !item.stock) return false;
+    return Object.keys(item.stock).some(loc => {
+        const qty = getStockForLocation(item, loc);
+        const min = item.minLevel[loc] || 2;
+        return qty <= min;
+    });
+}function changeLocationFilter() {
+    render();
+}
+
+// ==================== FÖRBÄTTRAD EXCEL/CSV IMPORT ====================
+async function handleFileUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    setSync('pending');
+
+    // Vilken enhet ska saldot importeras till?
+    let targetLocation = document.getElementById("locationFilter").value || currentUserLocation || "Malmö";
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const jsonData = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+
+            if (jsonData.length < 2) {
+                alert("Excel-filen verkar tom eller saknar data.");
+                return;
+            }
+
+            const headers = jsonData[0].map(h => String(h || "").toLowerCase().trim());
+            const rows = jsonData.slice(1);
+
+            const findCol = (terms) => {
+                for (let term of terms) {
+                    const index = headers.findIndex(h => h.includes(term));
+                    if (index !== -1) return index;
+                }
+                return -1;
+            };
+
+            const idx = {
+                name:     findCol(["namn","benämning","produkt","beskrivning","artikel","item","name","product"]),
+                supplier: findCol(["lev","leverantör","brand","supplier","märke","vendor"]),
+                article:  findCol(["art","artikelnummer","art.nr","artnr","ref","kod","nummer","sku","id","artikelnr"]),
+                price:    findCol(["pris","price","pris/st","pris per","a-pris","kostnad"]),
+                qty:      findCol(["saldo","antal","lager","qty","stock","quantity","ant"]),
+                min:      findCol(["larm","min","minimum","larmnivå","min level","alert"])
+            };
+
+            const cleanNum = (val) => {
+                if (val === null || val === undefined || val === "") return 0;
+                return parseFloat(String(val).trim().replace(/[^0-9.,-]/g, '').replace(',', '.')) || 0;
+            };
+
+           // Kolla vilka fält som saknas i Excel-filen
+            const missingSupplier = idx.supplier === -1;
+            const missingPrice = idx.price === -1;
+            const missingMin = idx.min === -1;
+
+            // Om fält saknas – visa ett formulär där användaren kan fylla i dem
+            let fallbackSupplier = "";
+            let fallbackPrice = "";
+            let fallbackMin = "2";
+
+            if (missingSupplier || missingPrice || missingMin) {
+                // Bygg ett formulär i en confirm-dialog
+                const formDiv = document.createElement("div");
+                formDiv.innerHTML = `
+                    <p class="text-sm text-slate-500 mb-4">Excel-filen saknar vissa kolumner. Fyll i standardvärden nedan (gäller alla rader):</p>
+                    ${missingSupplier ? `
+                    <div class="mb-3">
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Leverantör</label>
+                        <select id="fallbackSupplierSelect" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white">
+                            <option value="">Välj leverantör...</option>
+                            ${[...new Set(items.map(i => (i.supplier || "ÖVRIGT").toUpperCase().trim()))].sort().map(s => `<option value="${s}">${s}</option>`).join('')}
+                        </select>
+                    </div>` : ''}
+                    ${missingPrice ? `
+                    <div class="mb-3">
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Pris per styck (kr)</label>
+                        <input type="number" id="fallbackPrice" placeholder="0" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                    </div>` : ''}
+                    ${missingMin ? `
+                    <div class="mb-3">
+                        <label class="block text-xs font-bold uppercase text-slate-500 mb-1">Larmnivå (standard)</label>
+                        <input type="number" id="fallbackMin" value="2" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                    </div>` : ''}
+                `;
+
+                // Visa formuläret i confirm-modalen
+                const confirmed = await new Promise(resolve => {
+                    document.getElementById("confirmIcon").textContent = "📂";
+                    document.getElementById("confirmTitle").textContent = "Komplettera import";
+                    document.getElementById("confirmMessage").textContent = "";
+                    const msgEl = document.getElementById("confirmMessage");
+                    msgEl.appendChild(formDiv);
+
+                    const btns = document.getElementById("confirmButtons");
+                    btns.innerHTML = "";
+
+                    const yes = document.createElement("button");
+                    yes.className = "w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl";
+                    yes.textContent = `Importera ${rows.length} rader till ${targetLocation}`;
+                    yes.onclick = () => {
+                        if (missingSupplier) fallbackSupplier = document.getElementById("fallbackSupplierSelect")?.value || "ÖVRIGT";
+                        if (missingPrice) fallbackPrice = document.getElementById("fallbackPrice")?.value || "0";
+                        if (missingMin) fallbackMin = document.getElementById("fallbackMin")?.value || "2";
+                        document.getElementById("confirmModal").classList.add("hidden");
+                        resolve(true);
+                    };
+
+                    const no = document.createElement("button");
+                    no.className = "w-full py-4 border border-slate-300 text-slate-500 font-medium rounded-2xl";
+                    no.textContent = "Avbryt";
+                    no.onclick = () => { document.getElementById("confirmModal").classList.add("hidden"); resolve(false); };
+
+                    btns.appendChild(yes);
+                    btns.appendChild(no);
+                    document.getElementById("confirmModal").classList.remove("hidden");
+                });
+
+                if (!confirmed) return;
+            } else {
+                const ok = await showConfirm(`Vill du importera ${rows.length} rader?\nSaldo läggs till på enhet: ${targetLocation}`, { confirmText: "Importera", icon: "📂" });
+                if (!ok) return;
+            }
+
+            let imported = 0;
+            let updated = 0;
+            let skipped = 0;
+
+            for (const row of rows) {
+                const name = String(row[idx.name] || "").trim();
+                if (!name) { skipped++; continue; }
+
+                const articleNumber = String(row[idx.article] || "").trim();
+                const qtyToAdd = cleanNum(row[idx.qty]);
+                const price = idx.price !== -1 ? cleanNum(row[idx.price]) : parseFloat(fallbackPrice) || 0;
+                const minLevel = idx.min !== -1 ? (parseInt(cleanNum(row[idx.min])) || 2) : parseInt(fallbackMin) || 2;
+
+                // Försök hitta befintlig artikel – först via artikelnummer, sedan via namn
+                let query = itemsCol;
+                let existingItem = null;
+
+                if (articleNumber) {
+                    const snap = await itemsCol.where("articleNumber", "==", articleNumber).get();
+                    if (!snap.empty) {
+                        existingItem = { id: snap.docs[0].id, ...snap.docs[0].data() };
+                    }
+                }
+
+                if (!existingItem) {
+                    // Fallback: sök på namn (mindre säkert)
+                    const snap = await itemsCol.where("name", "==", name).get();
+                    if (!snap.empty) {
+                        existingItem = { id: snap.docs[0].id, ...snap.docs[0].data() };
+                    }
+                }
+
+                if (existingItem) {
+                    // === UPPDATERA BEFINTLIG ARTIKEL ===
+                    let newStock = { ...(existingItem.stock || {}) };
+                    newStock[targetLocation] = (newStock[targetLocation] || 0) + qtyToAdd;
+
+                    await itemsCol.doc(existingItem.id).update({
+                        stock: newStock,
+                        pricePerUnit: price || existingItem.pricePerUnit || 0,
+                        supplier: String(row[idx.supplier] !== undefined && idx.supplier !== -1 ? row[idx.supplier] : (fallbackSupplier || existingItem.supplier || "ÖVRIGT")).toUpperCase().trim(),
+                        minLevel: {
+                            ... (existingItem.minLevel || {}),
+                            [targetLocation]: minLevel
+                        }
+                    });
+                    updated++;
+                } else {
+                    // === SKAPA NY ARTIKEL ===
+                    const stockData = {};
+                    stockData[targetLocation] = qtyToAdd;
+
+                    await itemsCol.add({
+                        name: name,
+                        supplier: String(idx.supplier !== -1 ? row[idx.supplier] : (fallbackSupplier || "ÖVRIGT")).toUpperCase().trim(),
+                        articleNumber: articleNumber,
+                        unit: "st",
+                        pricePerUnit: price,
+                        piecesPerPack: 1,
+                        stock: stockData,
+                        minLevel: {
+                            "Malmö": targetLocation === "Malmö" ? minLevel : 2,
+                            "Lund": targetLocation === "Lund" ? minLevel : 2
+                        }
+                    });
+                    imported++;
+                }
+            }
+
+           await showAlert(`Import klar!\n\nNya artiklar: ${imported}\nUppdaterade artiklar: ${updated}\nHoppade över: ${skipped}`, "✅");
+
+        } catch (err) {
+            console.error(err);
+            alert("Importfel: " + err.message);
+        }
+
+        setSync('ok');
+        event.target.value = '';   // Rensa fil-input
+        render();                  // Uppdatera tabellen direkt
+    };
+
+    reader.readAsArrayBuffer(file);
+}
+
+// ==================== RENDER - UPPDATERAD MED SPECIALSORTERING .018 / .035 ====================
+function render() {
+    const currentLoc = currentUserLocation || "Malmö";
+
+    // === DASHBOARD-RUTORNA – endast aktuell enhet ===
+    let totalArticles = 0;
+    let totalValue = 0;
+    let lowCount = 0;
+
+    items.forEach(item => {
+        if (item.locations && !item.locations.includes(currentLoc)) {
+            return; 
+        }
+
+        const qty = getStockForLocation(item, currentLoc);
+        const unitPrice = calculateUnitPrice(item);
+
+        if (qty > 0) totalArticles++;
+        totalValue += unitPrice * qty;
+
+        const minLvl = item.minLevel?.[currentLoc] || 2;
+        if (qty <= minLvl && qty >= 0) lowCount++;
+    });
+
+    document.getElementById("totalCount").textContent = totalArticles;
+    document.getElementById("totalValue").textContent = Math.round(totalValue).toLocaleString('sv-SE') + " kr";
+    document.getElementById("lowCount").textContent = lowCount;
+
+    // === TABELLEN ===
+    const tbody = document.getElementById("tableBody");
+    tbody.innerHTML = "";
+
+    const searchTerm = document.getElementById("search").value.toLowerCase().trim();
+    const selectedSupplier = document.getElementById("supplierFilter").value;
+    const selectedLocation = document.getElementById("locationFilter").value;
+
+    let filtered = items.filter(item => {
+        if (item.locations && !item.locations.includes(currentLoc)) {
+            return false;
+        }
+
+        const matchesSearch =
+            (item.name || "").toLowerCase().includes(searchTerm) ||
+            (item.supplier || "").toLowerCase().includes(searchTerm) ||
+            (item.articleNumber || "").toLowerCase().includes(searchTerm);
+
+        const matchesSupplier = !selectedSupplier || (item.supplier || "ÖVRIGT").toUpperCase() === selectedSupplier;
+
+        return matchesSearch && matchesSupplier;
+    });
+
+    // --- SPECIALSORTERING: Mått (.018/.035) först, sen namn/storlek ---
+    filtered.sort((a, b) => {
+        const nameA = (a.name || "").toLowerCase();
+        const nameB = (b.name || "").toLowerCase();
+
+        // 1. Kolla efter specifika mått
+        const is018_A = nameA.includes(".018");
+        const is018_B = nameB.includes(".018");
+        const is035_A = nameA.includes(".035");
+        const is035_B = nameB.includes(".035");
+
+        // 2. Flytta upp .018 högst, sen .035
+        if (is018_A && !is018_B) return -1;
+        if (!is018_A && is018_B) return 1;
+        if (is035_A && !is035_B) return -1;
+        if (!is035_A && is035_B) return 1;
+        // Sortera på cm-storlek: extrahera siffran före "cm"
+        const cmA = parseFloat((nameA.match(/(\d+(?:\.\d+)?)\s*cm/) || [])[1] || 999);
+        const cmB = parseFloat((nameB.match(/(\d+(?:\.\d+)?)\s*cm/) || [])[1] || 999);
+        if (cmA !== cmB) return cmA - cmB;
+        return nameA.localeCompare(nameB, 'sv', { numeric: true });
+    });
+
+    // Gruppera per leverantör
+
+    // Gruppera per leverantör
+    const groups = filtered.reduce((acc, item) => {
+        const sup = (item.supplier || "ÖVRIGT").toUpperCase();
+        if (!acc[sup]) acc[sup] = [];
+        acc[sup].push(item);
+        return acc;
+    }, {});
+
+    Object.keys(groups).sort().forEach(supplier => {
+    const isOpen = openSuppliers.has(supplier) || searchTerm.length > 0;
+    const count = groups[supplier].length;
+
+    const header = document.createElement("tr");
+    header.className = "cursor-pointer hover:bg-slate-200 transition-all";
+    header.innerHTML = `
+        <td colspan="5" class="bg-slate-100 px-6 py-3">
+            <div class="flex justify-between items-center">
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-widest">${supplier} (${count} st)</span>
+                <span class="text-slate-400 text-sm transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}">▶</span>
+            </div>
+        </td>
+    `;
+    header.onclick = () => {
+        if (openSuppliers.has(supplier)) {
+            openSuppliers.delete(supplier);
+        } else {
+            openSuppliers.add(supplier);
+        }
+        render();
+    };
+    tbody.appendChild(header);
+
+    if (!isOpen) return;
+
+    groups[supplier].forEach(item => {
+        const unitPrice = calculateUnitPrice(item);
+        let stockDisplay = "";
+        let isLow = false;
+
+        if (selectedLocation) {
+            const qty = getStockForLocation(item, selectedLocation);
+            isLow = qty <= (item.minLevel?.[selectedLocation] || 2);
+            stockDisplay = `<span class="inline-block min-w-[44px] px-3 py-1 rounded-full text-sm ${isLow ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}">${qty}</span>`;
+        } else {
+            const malmoQty = getStockForLocation(item, "Malmö");
+            const lundQty = getStockForLocation(item, "Lund");
+            const malmoLow = malmoQty <= (item.minLevel?.["Malmö"] || 2);
+            const lundLow = lundQty <= (item.minLevel?.["Lund"] || 2);
+            stockDisplay = `<span class="inline-block px-2 py-0.5 rounded-full text-xs ${malmoLow ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}">M: ${malmoQty}</span> <span class="inline-block px-2 py-0.5 rounded-full text-xs ${lundLow ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}">L: ${lundQty}</span>`;
+            isLow = malmoLow || lundLow;
+        }
+
+        const tr = document.createElement("tr");
+        tr.className = `clickable-row border-b last:border-none ${isLow ? 'low-stock' : ''}`;
+        tr.onclick = () => editItem(item.id);
+
+        tr.innerHTML = `
+            <td class="px-6 py-5">
+                <div class="font-semibold text-slate-800">${item.name}</div>
+                <div class="text-[10px] text-slate-400">Art.nr: ${item.articleNumber || '—'}</div>
+                ${item.note ? `<div class="text-[10px] text-amber-600 mt-0.5">📝 ${item.note}</div>` : ''}
+            </td>
+            
+            <td class="px-6 py-5 text-center font-bold text-slate-600">${unitPrice.toFixed(2)} kr</td>
+            <td class="px-6 py-5 text-center">${stockDisplay}</td>
+            <td class="px-6 py-5 text-right">
+                <div class="flex gap-2 justify-end">
+                    <button onclick="event.stopImmediatePropagation(); changeQty('${item.id}', 1)" class="w-11 h-11 bg-emerald-100 hover:bg-emerald-600 hover:text-white text-emerald-700 rounded-2xl font-black text-2xl">+</button>
+                    <button onclick="event.stopImmediatePropagation(); changeQty('${item.id}', -1)" class="w-11 h-11 bg-slate-100 hover:bg-slate-200 text-slate-500 rounded-2xl font-black text-2xl">-</button>
+                </div>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+});
+
+    setSync('ok');
+    if (typeof populateAllSupplierDropdowns === "function") populateAllSupplierDropdowns();
+}
+
+function populateAllSupplierDropdowns() {
+    const filterSelect = document.getElementById("supplierFilter");
+    if (filterSelect) {
+        const current = filterSelect.value;
+        filterSelect.innerHTML = '<option value="">Alla leverantörer</option>';
+        const suppliers = [...new Set(items.map(item => (item.supplier || "ÖVRIGT").toUpperCase()))].sort();
+        suppliers.forEach(sup => {
+            const opt = document.createElement("option");
+            opt.value = sup;
+            opt.textContent = sup;
+            filterSelect.appendChild(opt);
+        });
+        if (current) filterSelect.value = current;
+    }
+    const orderSelect = document.getElementById("orderSupplierSelect");
+    if (orderSelect) {
+        const current = orderSelect.value;
+        orderSelect.innerHTML = '<option value="">Alla leverantörer</option>';
+        const suppliers = [...new Set(items.map(item => (item.supplier || "ÖVRIGT").toUpperCase()))].sort();
+        suppliers.forEach(sup => {
+            const opt = document.createElement("option");
+            opt.value = sup;
+            opt.textContent = sup;
+            orderSelect.appendChild(opt);
+        });
+        if (current) orderSelect.value = current;
+    }
+    const editSelect = document.getElementById("editSupplierSelect");
+    if (editSelect) {
+        const current = editSelect.value;
+        editSelect.innerHTML = '<option value="">Ny leverantör...</option>';
+        const suppliers = [...new Set(items.map(item => (item.supplier || "").toUpperCase().trim()))].filter(s => s).sort();
+        suppliers.forEach(sup => {
+            const opt = document.createElement("option");
+            opt.value = sup;
+            opt.textContent = sup;
+            editSelect.appendChild(opt);
+        });
+        if (current) editSelect.value = current;
+    }
+}
+
+function fillSupplierInfo() {
+    const selected = document.getElementById("editSupplierSelect").value.trim();
+    if (!selected) return;
+    document.getElementById("editSupplier").value = selected;
+    const info = allSuppliers[selected] || supplierInfo[selected] || {};
+    document.getElementById("editSupplierEmail").value = info.email || "";
+    document.getElementById("editSupplierContact").value = info.contact || "";
+    document.getElementById("editSupplierPhone").value = info.phone || "";
+    document.getElementById("editSupplierAddress").value = info.address || "";
+    document.getElementById("editSupplierExtra").value = info.extra || "";
+}
+
+function editItem(id) {
+    
+    currentEditId = id;
+    const item = items.find(i => i.id === id);
+    
+    if (!item) {
+                return;
+    }
+
+        
+populateAllSupplierDropdowns();
+
+    // Säker sätt att fylla i fälten (undviker krasch om något fält saknas)
+    const safeSet = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value || "";
+    };
+
+    safeSet("editName", item.name);
+    safeSet("editSupplier", item.supplier);
+    safeSet("editSupplierSelect", (item.supplier || "").toUpperCase().trim());
+    safeSet("editArticle", item.articleNumber);
+    safeSet("editUnit", item.unit || "st");
+    safeSet("editPricePerUnit", item.pricePerUnit !== undefined ? item.pricePerUnit : (item.price || 0));
+    safeSet("editPiecesPerPack", item.piecesPerPack || 1);
+    safeSet("editBarcode", item.barcode);
+    safeSet("editSupplierEmail", item.supplierEmail);
+    safeSet("editSupplierContact", item.supplierContact);
+    safeSet("editSupplierPhone", item.supplierPhone);
+    safeSet("editSupplierAddress", item.supplierAddress);
+    safeSet("editSupplierExtra", item.supplierExtra);
+safeSet("editNote", item.note);
+
+    // Fyll i saldo och larm
+    populateLocationFields(item);
+    const supName = (item.supplier || "").toUpperCase().trim();
+    if (allSuppliers[supName]) {
+        const info = allSuppliers[supName];
+        document.getElementById("editSupplierEmail").value = info.email || "";
+        document.getElementById("editSupplierContact").value = info.contact || "";
+        document.getElementById("editSupplierPhone").value = info.phone || "";
+        document.getElementById("editSupplierAddress").value = info.address || "";
+        document.getElementById("editSupplierExtra").value = info.extra || "";
+    }
+    updateCalculatedPrice();
+    
+    hideUnauthorizedLocationFields();
+
+    document.getElementById("editModal").classList.remove("hidden");
+document.getElementById("editModal").scrollTop = 0;
+document.querySelector("#editModal .overflow-auto").scrollTop = 0;
+}
+
+    
+function populateLocationFields(item) {
+    // Malmö
+    document.getElementById("editStockMalmo").value = getStockForLocation(item, "Malmö");
+    document.getElementById("editMinMalmo").value = (item.minLevel && item.minLevel["Malmö"]) || 2;
+
+    // Lund
+    document.getElementById("editStockLund").value = getStockForLocation(item, "Lund");
+    document.getElementById("editMinLund").value = (item.minLevel && item.minLevel["Lund"]) || 2;
+}
+
+function getStockDataFromForm() {
+    const stock = {
+        "Malmö": parseInt(document.getElementById("editStockMalmo").value) || 0,
+        "Lund": parseInt(document.getElementById("editStockLund").value) || 0
+    };
+    const minLevel = {
+        "Malmö": parseInt(document.getElementById("editMinMalmo").value) || 2,
+        "Lund": parseInt(document.getElementById("editMinLund").value) || 2
+    };
+    return { stock, minLevel };
+}
+
+function openAddModal() {
+    currentEditId = null;
+
+    const safeSet = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value || "";
+    };
+
+    safeSet("editName", "");
+    safeSet("editSupplier", "");
+    safeSet("editSupplierSelect", "");
+    safeSet("editArticle", "");
+    safeSet("editUnit", "st");
+    safeSet("editPricePerUnit", "");
+    safeSet("editPiecesPerPack", "1");
+    safeSet("editBarcode", "");
+    safeSet("editSupplierEmail", "");
+    safeSet("editSupplierContact", "");
+    safeSet("editSupplierPhone", "");
+    safeSet("editSupplierAddress", "");
+    safeSet("editSupplierExtra", "");
+
+    const location = currentUserLocation || "Malmö";
+
+    // Nollställ båda, men visa bara den aktuella
+    safeSet("editStockMalmo", "0");
+    safeSet("editMinMalmo", "2");
+    safeSet("editStockLund", "0");
+    safeSet("editMinLund", "2");
+
+    document.getElementById("calculatedPrice").textContent = "0.00 kr";
+
+    updateCalculatedPrice();
+    hideUnauthorizedLocationFields();
+
+    document.getElementById("editModal").classList.remove("hidden");
+document.getElementById("editModal").scrollTop = 0;
+document.querySelector("#editModal .overflow-auto").scrollTop = 0;
+
+    setTimeout(() => document.getElementById("editName").focus(), 300);
+}
+
+
+function updateCalculatedPrice() {
+    const price = parseFloat(document.getElementById("editPricePerUnit").value) || 0;
+    const unit = document.getElementById("editUnit").value;
+    const pieces = parseInt(document.getElementById("editPiecesPerPack").value) || 1;
+    const stkPrice = (unit === "forpackning") ? price / pieces : price;
+    document.getElementById("calculatedPrice").textContent = stkPrice.toFixed(2) + " kr";
+}
+
+// ===================== SPARA ARTIKEL (NY + REDIGERA) =====================
+async function saveItem() {
+    const name = document.getElementById("editName").value.trim();
+    if (!name) {
+        alert("Produktnamn måste anges!");
+        return;
+    }
+
+    const currentLocation = currentUserLocation || "Malmö";
+    const supplier = document.getElementById("editSupplier").value.toUpperCase().trim() || "ÖVRIGT";
+
+    let stock = {
+        "Malmö": parseInt(document.getElementById("editStockMalmo").value) || 0,
+        "Lund":  parseInt(document.getElementById("editStockLund").value) || 0
+    };
+
+    let minLevel = {
+        "Malmö": parseInt(document.getElementById("editMinMalmo").value) || 2,
+        "Lund":  parseInt(document.getElementById("editMinLund").value) || 2
+    };
+
+    let locations = [currentLocation];
+
+    if (!currentEditId) {
+        if (currentLocation === "Malmö") {
+            stock["Lund"] = 0;
+            minLevel["Lund"] = 2;
+        } else if (currentLocation === "Lund") {
+            stock["Malmö"] = 0;
+            minLevel["Malmö"] = 2;
+        }
+    } else {
+        const existingItem = items.find(i => i.id === currentEditId);
+        locations = existingItem?.locations || [currentLocation];
+    }
+
+    const data = {
+        name: name,
+        supplier: supplier,
+        articleNumber: document.getElementById("editArticle").value.trim(),
+        unit: document.getElementById("editUnit").value,
+        pricePerUnit: parseFloat(document.getElementById("editPricePerUnit").value) || 0,
+        piecesPerPack: document.getElementById("editUnit").value === "forpackning" 
+            ? (parseInt(document.getElementById("editPiecesPerPack").value) || 1) 
+            : 1,
+        stock: stock,
+        minLevel: minLevel,
+        locations: locations,
+        barcode: document.getElementById("editBarcode").value.trim(),
+        supplierEmail: document.getElementById("editSupplierEmail")?.value.trim() || "",
+        supplierContact: document.getElementById("editSupplierContact")?.value.trim() || "",
+        supplierPhone: document.getElementById("editSupplierPhone")?.value.trim() || "",
+        supplierAddress: document.getElementById("editSupplierAddress")?.value.trim() || "",
+        supplierExtra: document.getElementById("editSupplierExtra")?.value.trim() || "",
+        note: document.getElementById("editNote")?.value.trim() || ""
+    };
+
+    try {
+        setSync('pending');
+        if (currentEditId) {
+            await itemsCol.doc(currentEditId).update(data);
+            showToast("✅ Artikel uppdaterad!", "success");
+        } else {
+            await itemsCol.add(data);
+            showToast(`✅ Ny artikel skapad – endast för ${currentLocation}`, "success");
+        }
+        currentEditId = null;
+        closeModal();
+        render();
+    } catch (err) {
+        console.error(err);
+        alert("Fel vid sparande: " + err.message);
+    } finally {
+        setSync('ok');
+    }
+}
+
+async function deleteItem() {
+    const item = items.find(i => i.id === currentEditId);
+    if (!item) return;
+    document.getElementById("deleteItemName").textContent = item.name;
+    document.getElementById("editModal").classList.add("hidden");
+    // OBS: Stäng INTE med closeModal() – den nollställer currentEditId
+    document.getElementById("deleteModal").classList.remove("hidden");
+}
+
+function closeDeleteModal() {
+    document.getElementById("deleteModal").classList.add("hidden");
+}
+
+async function confirmDeleteItem() {
+    if (!currentEditId) {
+        alert("Ingen artikel vald för radering.");
+        closeDeleteModal();
+        return;
+    }
+    try {
+        await itemsCol.doc(currentEditId).delete();
+        closeDeleteModal();
+        currentEditId = null;
+        showToast("Artikel raderad", "success");
+    } catch (err) {
+        alert("Fel vid radering: " + err.message);
+    }
+}
+
+function closeModal() {
+    document.getElementById("editModal").classList.add("hidden");
+    currentEditId = null;
+    scanTarget = null;
+}
+
+async function changeQty(id, delta) {
+    const item = items.find(i => i.id === id);
+    if (!item) return;
+    const selectedLocation = document.getElementById("locationFilter").value;
+    const targetLocation = selectedLocation || currentUserLocation || "Malmö";
+    let newStock = { ...(item.stock || {}) };
+
+    const currentQty = getStockForLocation(item, targetLocation);
+    newStock[targetLocation] = Math.max(0, currentQty + delta);
+    showToast(`Saldo uppdaterat för ${targetLocation}: ${newStock[targetLocation]}`, "success");
+
+    try {
+        await itemsCol.doc(id).update({ stock: newStock });
+    } catch (err) {
+        console.error(err);
+        alert("Fel vid uppdatering av saldo: " + err.message);
+    }
+}
+
+// ==================== BESTÄLLNING ====================
+function createNewOrder() {
+    currentOrderItems = [];
+    selectedOrderSupplier = "";
+    document.getElementById("orderSearch").value = "";
+    populateAllSupplierDropdowns();
+    document.getElementById("orderSupplierSelect").value = "";
+    renderOrderItems();
+    renderOrderSummary();
+    document.getElementById("newOrderModal").classList.remove("hidden");
+}
+
+function renderOrderItems() {
+    const container = document.getElementById("orderItemsList");
+    container.innerHTML = "";
+    selectedOrderSupplier = document.getElementById("orderSupplierSelect").value;
+    const search = document.getElementById("orderSearch").value.toLowerCase().trim();
+    const searchInput = document.getElementById("orderSearch");
+
+    if (!selectedOrderSupplier) {
+        searchInput.classList.add("hidden");
+        container.innerHTML = `<p class="text-center py-16 text-slate-400">Välj en leverantör för att se artiklar</p>`;
+        return;
+    }
+
+    searchInput.classList.remove("hidden");
+
+    let filtered = items.filter(item =>
+        (item.supplier || "ÖVRIGT").toUpperCase() === selectedOrderSupplier &&
+        (item.name || "").toLowerCase().includes(search)
+    );
+
+    filtered.sort((a, b) => {
+        const nameA = (a.name || "").toLowerCase();
+        const nameB = (b.name || "").toLowerCase();
+        const is018_A = nameA.includes(".018");
+        const is018_B = nameB.includes(".018");
+        const is035_A = nameA.includes(".035");
+        const is035_B = nameB.includes(".035");
+        if (is018_A && !is018_B) return -1;
+        if (!is018_A && is018_B) return 1;
+        if (is035_A && !is035_B) return -1;
+        if (!is035_A && is035_B) return 1;
+        // Sortera på cm-storlek: extrahera siffran före "cm"
+        const cmA = parseFloat((nameA.match(/(\d+(?:\.\d+)?)\s*cm/) || [])[1] || 999);
+        const cmB = parseFloat((nameB.match(/(\d+(?:\.\d+)?)\s*cm/) || [])[1] || 999);
+        if (cmA !== cmB) return cmA - cmB;
+        return nameA.localeCompare(nameB, 'sv', { numeric: true });
+    });
+
+    if (filtered.length === 0) {
+
+        container.innerHTML = `<p class="text-center py-16 text-slate-400">Inga artiklar hittades</p>`;
+        return;
+    }
+
+    filtered.forEach(item => {
+        const location = currentUserLocation || "Malmö";
+        const qty = getStockForLocation(item, location);
+        const minLevel = item.minLevel?.[location] || 2;
+        const isLow = qty <= minLevel;
+        const isSelected = currentOrderItems.some(o => o.itemId === item.id);
+        const orderItem = currentOrderItems.find(o => o.itemId === item.id);
+
+        const div = document.createElement("div");
+        div.className = `flex items-start gap-4 p-5 rounded-2xl border cursor-pointer transition-all ${
+            isSelected
+                ? 'border-emerald-500 bg-emerald-50 border-2'
+                : 'border-slate-200 bg-slate-50 hover:border-slate-300'
+        }`;
+
+        div.innerHTML = `
+            <div class="w-5 h-5 rounded flex-shrink-0 mt-1 flex items-center justify-center text-xs font-bold
+                ${isSelected ? 'bg-emerald-600 text-white' : 'border-2 border-slate-300'}">
+                ${isSelected ? '✓' : ''}
+            </div>
+            <div class="flex-1">
+                <div class="font-medium text-slate-800">${item.name}</div>
+                ${isLow ? '<div class="text-xs text-red-600 mt-0.5">Lågt saldo!</div>' : ''}
+                ${isSelected ? `
+                    <div class="flex items-center gap-3 mt-3">
+                        <span class="text-xs text-slate-500">Antal:</span>
+                        <input type="number" min="1" value="${orderItem.qty}"
+                               class="w-20 border border-slate-300 rounded-xl px-3 py-1.5 text-center text-sm"
+                               onclick="event.stopPropagation()"
+                               oninput="updateOrderQtyByItemId('${item.id}', this.value)">
+                    </div>` : ''}
+            </div>
+            <span class="text-xs px-3 py-1 rounded-full flex-shrink-0 mt-1
+                ${isLow ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}">
+                Saldo: ${qty}
+            </span>
+        `;
+
+        div.onclick = () => toggleOrderItem(item);
+        container.appendChild(div);
+    });
+}
+
+function renderOrderSummary() {
+    const container = document.getElementById("orderSummary");
+    container.innerHTML = "";
+    if (currentOrderItems.length === 0) {
+        container.innerHTML = `<p class="text-slate-400 text-center py-12">Inga artiklar tillagda ännu</p>`;
+        document.getElementById("summaryTotalQty").textContent = "0";
+        return;
+    }
+    let totalQty = 0;
+    currentOrderItems.forEach((orderItem, index) => {
+        totalQty += orderItem.qty;
+        const div = document.createElement("div");
+        div.className = "order-summary-item bg-white border border-slate-200 rounded-2xl p-4 flex justify-between items-center";
+        div.innerHTML = `
+            <div class="flex-1">
+                <div class="font-medium text-sm">${orderItem.name}</div>
+                <div class="text-xs text-slate-500">${orderItem.articleNumber || ''}</div>
+            </div>
+            <div class="flex items-center gap-3">
+                <button onclick="changeOrderQty(${index}, -1)" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold text-lg">-</button>
+                <input type="number" value="${orderItem.qty}" min="1" onchange="updateOrderQty(${index}, this.value)" class="qty-input py-2 focus:outline-none focus:border-emerald-400">
+                <button onclick="changeOrderQty(${index}, 1)" class="w-8 h-8 bg-emerald-100 hover:bg-emerald-200 rounded-xl font-bold text-lg">+</button>
+                <button onclick="removeFromOrder(${index})" class="ml-4 text-red-500 hover:text-red-700 text-sm">Ta bort</button>
+            </div>
+        `;
+        container.appendChild(div);
+    });
+    document.getElementById("summaryTotalQty").textContent = totalQty;
+}
+
+function changeOrderQty(index, delta) {
+    currentOrderItems[index].qty = Math.max(1, currentOrderItems[index].qty + delta);
+    renderOrderSummary();
+}
+
+function updateOrderQty(index, newQty) {
+    const qty = parseInt(newQty) || 1;
+    currentOrderItems[index].qty = Math.max(1, qty);
+    renderOrderSummary();
+}
+
+function removeFromOrder(index) {
+    currentOrderItems.splice(index, 1);
+    renderOrderSummary();
+}
+
+function toggleOrderItem(item) {
+    const index = currentOrderItems.findIndex(o => o.itemId === item.id);
+    if (index !== -1) {
+        currentOrderItems.splice(index, 1);
+    } else {
+        currentOrderItems.push({
+            itemId: item.id,
+            name: item.name,
+            articleNumber: item.articleNumber || "",
+            qty: 1
+        });
+    }
+    renderOrderItems();
+    renderOrderSummary();
+}
+
+function updateOrderQtyByItemId(itemId, val) {
+    const orderItem = currentOrderItems.find(o => o.itemId === itemId);
+    if (orderItem) {
+        orderItem.qty = Math.max(1, parseInt(val) || 1);
+        renderOrderSummary();
+    }
+}
+
+function filterOrderItems() { renderOrderItems(); }
+
+
+// ==================== SPARA BESTÄLLNING + AUTO PDF ====================
+async function saveNewOrder() {
+    
+if (currentOrderItems.length === 0) {
+        await showAlert("Lägg till minst en artikel i beställningen först.", "⚠️");
+        return;
+    }
+
+    const deliveryLocation = currentUserLocation || "Malmö";
+
+    const orderData = {
+        date: new Date().toISOString(),
+        status: "Beställd",
+        items: JSON.parse(JSON.stringify(currentOrderItems)),
+        totalItems: currentOrderItems.reduce((sum, i) => sum + i.qty, 0),
+        supplier: selectedOrderSupplier || "ÖVRIGT",
+        orderedFrom: deliveryLocation,
+        requestedDeliveryTo: deliveryLocation
+    };
+
+    try {
+        const docRef = await ordersCol.add(orderData);
+        showToast(`✅ Beställning sparad för ${deliveryLocation}!`, 'success');
+
+        setTimeout(() => {
+            exportOrderAsPDF();
+            closeNewOrderModal();
+        }, 700);
+
+        loadOrders();
+    } catch (err) {
+        console.error("Fel vid sparande:", err);
+        alert("Fel vid sparande av beställning:\n" + err.message);
+    }
+}
+
+async function closeNewOrderModal() {
+    if (currentOrderItems.length > 0) {
+        const ok = await showConfirm(
+            `Du har ${currentOrderItems.length} artikel(ar) i beställningen.\nVill du verkligen stänga utan att spara?`,
+            { confirmText: "Ja, stäng", danger: true, icon: "⚠️" }
+        );
+        if (!ok) return;
+    }
+    document.getElementById("newOrderModal").classList.add("hidden");
+    currentOrderItems = [];
+    selectedOrderSupplier = "";
+    const searchInput = document.getElementById("orderSearch");
+    const supplierSelect = document.getElementById("orderSupplierSelect");
+    if (searchInput) searchInput.value = "";
+    if (supplierSelect) supplierSelect.value = "";
+}
+
+// ==================== STRECKKODSLÄSARE ====================
+function startScanMode() {
+    scanTarget = "global";
+    isScanMode = true;
+    scannedBuffer = "";
+    showToast("📡 Streckkodsläsare redo – scanna nu!", 'success');
+    document.getElementById("barcodeScanInput").focus();
+}
+
+// ==================== STRECKKODSLÄSARE – UPPDATERAD ====================
+
+function startBarcodeScanInEdit() {
+    const barcodeField = document.getElementById("editBarcode");
+
+    // Om man redan är i scan-läge för edit → rensa fältet och förbered för ny scan
+    if (isScanMode && scanTarget === "edit") {
+        if (barcodeField) {
+            barcodeField.value = "";        // Rensa det som redan stod där
+        }
+        scannedBuffer = "";                 // Rensa också intern buffer
+        showToast("🗑️ Fältet rensat – scanna ny kod nu", "success");
+        document.getElementById("barcodeScanInput").focus();
+        return;
+    }
+
+    // Första gången man trycker på "Scanna"
+    scanTarget = "edit";
+    isScanMode = true;
+    scannedBuffer = "";
+
+    if (barcodeField) {
+        barcodeField.value = "";            // Rensa även vid första tryckningen
+    }
+
+    showToast("📡 Scanna streckkod nu (tryck Scanna-knappen igen för att rensa)", 'success');
+    document.getElementById("barcodeScanInput").focus();
+}
+
+function stopScanMode() {
+    isScanMode = false;
+    const btn = document.getElementById("scanBtn");
+    if (btn) {
+        btn.classList.remove("scan-active");
+        btn.textContent = "📡 Skanna artikel";
+    }
+    scanTarget = null;
+}
+
+function processScannedCode(code) {
+    if (!code) return;
+    const cleanCode = code.trim();
+    
+    if (scanTarget === "edit") {
+        const barcodeField = document.getElementById("editBarcode");
+        if (barcodeField) {
+            barcodeField.value = cleanCode;
+            showToast(`✅ Streckkod sparad: ${cleanCode}`, 'success');
+        }
+        stopScanMode();
+    } else {
+        // global scan
+        const found = items.find(item =>
+            (item.barcode && item.barcode === cleanCode) ||
+            (item.articleNumber && item.articleNumber === cleanCode)
+        );
+        if (found) {
+            editItem(found.id);
+            showToast(`✅ Artikel öppnad: ${found.name}`, 'success');
+        } else {
+            const action = confirm(`Streckkod "${cleanCode}" hittades inte.\n\nOK = Skapa ny artikel\nAvbryt = Sök efter koden`);
+            if (action) {
+                openAddModal();
+                setTimeout(() => document.getElementById("editBarcode").value = cleanCode, 300);
+            } else {
+                document.getElementById("search").value = cleanCode;
+                render();
+                switchTab('inventory');
+            }
+        }
+        stopScanMode();
+    }
+}
+
+// Huvudlyssnare för USB-streckkodsläsare
+document.addEventListener('keydown', function(e) {
+    if (!isScanMode) return;
+    if (e.key === "Enter") {
+        e.preventDefault();
+        if (scannedBuffer.length > 2) {
+            processScannedCode(scannedBuffer);
+            scannedBuffer = "";
+        }
+        return;
+    }
+    if (e.key === "Escape") {
+        stopScanMode();
+        return;
+    }
+    scannedBuffer += e.key;
+});
+
+document.getElementById('barcodeScanInput').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && isScanMode) {
+        const code = this.value.trim();
+        if (code) {
+            processScannedCode(code);
+            this.value = '';
+        }
+    }
+});
+
+// ==================== ÖVRIGA FUNKTIONER ====================
+function showToast(message, type = 'success') {
+    const existing = document.getElementById('custom-toast');
+    if (existing) existing.remove();
+    const toast = document.createElement('div');
+    toast.id = 'custom-toast';
+    toast.className = `fixed bottom-6 left-1/2 transform -translate-x-1/2 px-6 py-4 rounded-2xl shadow-xl text-white font-medium flex items-center gap-3 z-[100] transition-all duration-300`;
+    if (type === 'success') {
+        toast.style.backgroundColor = '#10b981';
+        toast.innerHTML = `✅ ${message}`;
+    } else {
+        toast.style.backgroundColor = '#ef4444';
+        toast.innerHTML = `⚠️ ${message}`;
+    }
+    document.body.appendChild(toast);
+    setTimeout(() => { toast.style.opacity = '1'; toast.style.transform = 'translate(-50%, 0)'; }, 10);
+    setTimeout(() => { toast.style.opacity = '0'; toast.style.transform = 'translate(-50%, 20px)'; setTimeout(() => toast.remove(), 300); }, 2800);
+}
+
+function toggleLager() { document.getElementById("lagerContainer").classList.toggle("hidden"); }
+
+function switchTab(tab) {
+    document.getElementById("sectionInventory").classList.toggle("hidden", tab !== 'inventory');
+    document.getElementById("sectionOrders").classList.toggle("hidden", tab !== 'orders');
+    document.getElementById("tabInv").classList.toggle("tab-active", tab === 'inventory');
+    document.getElementById("tabOrd").classList.toggle("tab-active", tab === 'orders');
+}
+
+function setSync(status) {
+    const el = document.getElementById("syncStatus");
+    el.className = `sync-dot ${status === 'ok' ? 'sync-ok' : 'sync-pending'}`;
+    if (status === 'ok') {
+        const now = new Date();
+        const tid = now.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+        const el2 = document.getElementById("lastUpdated");
+        if (el2) el2.textContent = `· Uppdaterad ${tid}`;
+    }
+}
+
+ async function exportExcel() {
+
+    if (items.length === 0) { await showAlert("Inga artiklar att exportera!", "📭"); return; }
+
+    const currentLoc = currentUserLocation || "Malmö";
+    const today = new Date().toLocaleDateString('sv-SE');
+
+    // Gruppera och sortera per leverantör
+    const groups = {};
+    items.forEach(item => {
+        const sup = (item.supplier || "ÖVRIGT").toUpperCase();
+        if (!groups[sup]) groups[sup] = [];
+        groups[sup].push(item);
+    });
+
+    // Sortera artiklar inom varje grupp
+    Object.keys(groups).forEach(sup => {
+        groups[sup].sort((a, b) => {
+            const nameA = (a.name || "").toLowerCase();
+            const nameB = (b.name || "").toLowerCase();
+            const is018_A = nameA.includes(".018");
+            const is018_B = nameB.includes(".018");
+            const is035_A = nameA.includes(".035");
+            const is035_B = nameB.includes(".035");
+            if (is018_A && !is018_B) return -1;
+        if (!is018_A && is018_B) return 1;
+        if (is035_A && !is035_B) return -1;
+        if (!is035_A && is035_B) return 1;
+        // Sortera på cm-storlek: extrahera siffran före "cm"
+        const cmA = parseFloat((nameA.match(/(\d+(?:\.\d+)?)\s*cm/) || [])[1] || 999);
+        const cmB = parseFloat((nameB.match(/(\d+(?:\.\d+)?)\s*cm/) || [])[1] || 999);
+        if (cmA !== cmB) return cmA - cmB;
+        return nameA.localeCompare(nameB, 'sv', { numeric: true });
+        });
+    });
+
+
+    const headers = ["Produkt", "Artikelnummer", "Enhet", "Pris per styck (kr)", "Saldo", "Larmnivå", "Värde (kr)"];
+    const rows = [];
+    let totalValue = 0;
+
+    Object.keys(groups).sort().forEach(supplier => {
+        // Leverantörsrubrik
+        rows.push([supplier, "", "", "", "", "", ""]);
+        let supplierValue = 0;
+
+        groups[supplier].forEach(item => {
+            const unitPrice = calculateUnitPrice(item);
+            const qty = getStockForLocation(item, currentLoc);
+            const minLevel = item.minLevel?.[currentLoc] || 2;
+            const value = parseFloat((unitPrice * qty).toFixed(2));
+            supplierValue += value;
+
+            rows.push([
+                item.name || "",
+                item.articleNumber || "",
+                item.unit === "forpackning" ? "Förpackning" : "Styck",
+                parseFloat(unitPrice.toFixed(2)),
+                qty,
+                minLevel,
+                value
+            ]);
+        });
+
+        totalValue += supplierValue;
+
+        // Summerad rad per leverantör
+        rows.push(["", "", "", "", "", `Summa ${supplier}:`, parseFloat(supplierValue.toFixed(2))]);
+        rows.push(["", "", "", "", "", "", ""]); // Tom rad
+    });
+
+    // Totalt lagervärde i slutet
+    rows.push(["", "", "", "", "", "", ""]);
+    rows.push(["", "", "", "", "", "TOTALT LAGERVÄRDE:", parseFloat(totalValue.toFixed(2))]);
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.book_new();
+
+    // Rubrikrader högst upp
+    const titleRows = [
+        [`Interventionell Radiologi – Lager ${currentLoc}`],
+        [`Exportdatum: ${today}`],
+        [`Enhet: ${currentLoc}`],
+        [""],
+        headers
+    ];
+
+    const allRows = [...titleRows, ...rows];
+    const wsData = XLSX.utils.aoa_to_sheet(allRows);
+
+    // Kolumnbredd
+    wsData['!cols'] = [
+        { wch: 50 },
+        { wch: 18 },
+        { wch: 14 },
+        { wch: 20 },
+        { wch: 10 },
+        { wch: 20 },
+        { wch: 16 }
+    ];
+
+    XLSX.utils.book_append_sheet(wb, wsData, `Lager_${currentLoc}`);
+
+    const filename = `Lager_${currentLoc}_${today.replace(/-/g, '')}.xlsx`;
+    XLSX.writeFile(wb, filename);
+
+    showToast(`✅ Lager för ${currentLoc} exporterat!`, "success");
+}
+
+   
+function loadOrders() {
+    const location = currentUserLocation || "Malmö";
+
+    ordersCol
+        .where("requestedDeliveryTo", "==", location)
+        // Ta bort .orderBy() här
+        .onSnapshot(snapshot => {
+            const orders = snapshot.docs
+                .map(doc => ({ id: doc.id, ...doc.data() }))
+                .sort((a, b) => new Date(b.date) - new Date(a.date)); // Sortera i JS istället
+            renderOrders(orders);
+        });
+}
+
+function renderOrders(orders) {
+    allOrders = orders;
+    const container = document.getElementById("ordersContainer");
+    container.innerHTML = "";
+
+    if (orders.length === 0) {
+        container.innerHTML = `<p class="text-slate-400 text-center py-20">Inga beställningar för ${currentUserLocation || "denna enhet"} ännu.</p>`;
+        return;
+    }
+
+    orders.forEach(order => {
+        let itemsHtml = '';
+        order.items.forEach(i => itemsHtml += `<div class="text-sm">- ${i.name} × ${i.qty}</div>`);
+
+        const div = document.createElement("div");
+        div.className = "bg-white border border-slate-200 rounded-2xl p-6";
+        div.innerHTML = `
+            <div class="flex justify-between items-start">
+                <div>
+                    <p class="text-sm text-slate-500">${new Date(order.date).toLocaleDateString('sv-SE')}</p>
+                    <p class="font-semibold">${order.totalItems} artiklar</p>
+                </div>
+                <span class="px-4 py-1 text-xs font-bold rounded-full ${order.status === 'Beställd' ? 'status-beställd' : 'status-inlevererad'}">${order.status}</span>
+            </div>
+            <div class="mt-4 text-sm text-slate-600">${itemsHtml}</div>
+            <div class="flex gap-3 mt-6">
+                ${order.status === 'Beställd' ? 
+                    `<button onclick="inlevereraOrder('${order.id}');" class="flex-1 py-3 bg-emerald-600 text-white rounded-2xl font-medium">Inleverera</button>` : ''}
+                <button onclick="deleteOrder('${order.id}');" class="px-5 py-2 text-xs bg-red-600 hover:bg-red-700 text-white rounded-2xl font-medium">🗑 Radera</button>
+            </div>
+        `;
+        container.appendChild(div);
+    });
+}
+
+async function deleteOrder(orderId) {
+    const okDel = await showConfirm("Vill du verkligen radera denna beställning permanent? Detta går inte att ångra.", { confirmText: "Ja, radera", danger: true, icon: "🗑" });
+    if (!okDel) return;
+
+    try {
+        await ordersCol.doc(orderId).delete();
+        showToast("Beställning raderad permanent!", 'success');
+        loadOrders();
+    } catch (err) {
+        alert("Fel vid radering: " + err.message);
+    }
+}
+
+async function inlevereraOrder(orderId) {
+    const location = currentUserLocation || "Malmö";
+    
+    const okInl = await showConfirm(`Vill du inleverera denna beställning till ${location}?\nSaldo uppdateras bara på ${location}.`, { confirmText: "Inleverera", icon: "📦" });
+    if (!okInl) return;
+
+    try {
+        const orderDoc = await ordersCol.doc(orderId).get();
+        if (!orderDoc.exists) return;
+        
+        const order = orderDoc.data();
+        let updatedCount = 0;
+
+       for (const orderItem of order.items) {
+            if (!orderItem.itemId) {
+                // Artikeln finns inte i systemet – skapa den automatiskt
+                const newStock = {};
+                newStock[location] = orderItem.qty;
+                await itemsCol.add({
+                    name: orderItem.name,
+                    supplier: order.supplier || "ÖVRIGT",
+                    articleNumber: orderItem.articleNumber || "",
+                    unit: "st",
+                    pricePerUnit: 0,
+                    piecesPerPack: 1,
+                    stock: { "Malmö": 0, "Lund": 0, [location]: orderItem.qty },
+                    minLevel: { "Malmö": 2, "Lund": 2 },
+                    locations: [location]
+                });
+                updatedCount++;
+                continue;
+            }
+
+            const itemRef = itemsCol.doc(orderItem.itemId);
+            const itemSnap = await itemRef.get();
+            if (!itemSnap.exists) continue;
+
+            const item = itemSnap.data();
+            let stock = { ...(item.stock || {}) };
+            stock[location] = (stock[location] || 0) + orderItem.qty;
+            await itemRef.update({ stock: stock });
+            updatedCount++;
+        }
+
+        await ordersCol.doc(orderId).update({ 
+            status: "Inlevererad",
+            deliveredTo: location,
+            deliveredDate: new Date().toISOString()
+        });
+
+        showToast(`✅ Beställning inlevererad till ${location} (${updatedCount} artiklar)`, "success");
+        loadOrders();
+        render();           // Uppdatera lagersaldot direkt
+    } catch (err) {
+        console.error(err);
+        alert("Fel vid inleverans: " + err.message);
+    }
+}
+
+async function exportOrderAsExcel() {
+const location = currentUserLocation || "Malmö";
+    if (currentOrderItems.length === 0) { await showAlert("Lägg till minst en artikel i beställningen först.", "⚠️"); return; }
+    const today = new Date().toLocaleDateString('sv-SE');
+    const data = currentOrderItems.map(item => ({
+        "Art.nr": item.articleNumber || "",
+        "Benämning": item.name,
+        "Antal": item.qty,
+        "Enhet": "st"
+    }));
+    const ws = XLSX.utils.json_to_sheet(data, { origin: "A9" });
+    XLSX.utils.sheet_add_aoa(ws, [
+         [templateSettings[location].clinic || "Interventionell Radiologi"],
+        ["Beställning"],
+        [""],
+        [`Datum: ${today}`],
+        [`Kontaktperson: ${templateSettings[location].contact || ""}`],
+        [`Telefon: ${templateSettings[location].phone || ""}`],
+        [`E-post: ${templateSettings[location].email || ""}`],
+        [""],
+        ["Art.nr", "Benämning", "Antal", "Enhet"]
+    ], { origin: "A1" });
+    ws['!cols'] = [{ wch: 15 }, { wch: 55 }, { wch: 10 }, { wch: 10 }];
+    if (templateSettings[location].address) XLSX.utils.sheet_add_aoa(ws, [[""],["Leveransadress:"],[templateSettings[location].address]], { origin: "A15" });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Beställning");
+    XLSX.writeFile(wb, `Beställning_${today.replace(/-/g, '')}.xlsx`);
+    showToast("✅ Excel exporterad!", 'success');
+}
+
+// ==================== PDF EXPORT (HELT DYNAMISK FRÅN DIN MALL) ====================
+function exportOrderAsPDF() {
+    const { jsPDF } = window.jspdf;
+    if (!jsPDF) return;
+    const doc = new jsPDF();
+    
+    const location = currentUserLocation || "Malmö";
+    const supplier = selectedOrderSupplier || "ÖVRIGT";
+    const dateStr = new Date().toLocaleDateString('sv-SE');
+
+    // Hämtar ALL information från din sparade mall för Malmö/Lund
+    const settings = (typeof templateSettings !== 'undefined' && templateSettings[location]) ? templateSettings[location] : {};
+    const firstItem = items.find(i => i.id === currentOrderItems[0]?.itemId);
+
+    // --- TOPP: DATUM & LEVERANTÖR ---
+    doc.setFontSize(10);
+    doc.text(`Datum: ${dateStr}`, 14, 15);
+
+    doc.setFontSize(14);
+    doc.setFont(undefined, 'bold');
+    doc.text("Leverantör", 120, 15);
+    doc.text(supplier, 120, 22);
+    
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'normal');
+    if (firstItem && firstItem.supplierEmail) {
+        doc.text(firstItem.supplierEmail, 120, 28);
+    }
+
+    let yPos = 35;
+
+    // --- LEVERANSADRESS (Hämtas från fältet "Leveransadress" i din mall) ---
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'bold');
+    doc.text("Leveransadress:", 14, yPos);
+    doc.setFont(undefined, 'normal');
+    
+    // Vi tar texten från din mall och bryter raden automatiskt om den är för lång
+    const deliveryLines = doc.splitTextToSize(settings.address || "Ingen adress angiven i mallen", 90);
+    
+    // Här använder vi ett tajt radavstånd (5)
+    doc.text(deliveryLines, 14, yPos + 6);
+    yPos += (deliveryLines.length * 5) + 12;
+
+    // --- FAKTURAADRESS (Hämtas från fältet "Fakturaadress" i din mall) ---
+    doc.setFont(undefined, 'bold');
+    doc.text("Fakturaadress:", 14, yPos);
+    doc.setFont(undefined, 'normal');
+    
+    const invoiceLines = doc.splitTextToSize(settings.invoiceAddress || "Ingen fakturaadress angiven", 90);
+    doc.text(invoiceLines, 14, yPos + 6);
+    yPos += (invoiceLines.length * 5) + 12;
+
+    // --- TABELL (Artiklarna - Hanterar flera sidor automatiskt) ---
+    const tableBody = currentOrderItems.map(item => [
+        item.articleNumber || "—",
+        item.name,
+        item.qty,
+        "st"
+    ]);
+
+    doc.autoTable({
+        startY: yPos,
+        head: [['Art.nr', 'Benämning', 'Antal', 'Enhet']],
+        body: tableBody,
+        theme: 'plain',
+        headStyles: { fontStyle: 'bold', textColor: 0, fillColor: 255 },
+        styles: { fontSize: 10, cellPadding: 2 },
+        margin: { left: 14, bottom: 45 }, // Plats för info i botten
+        columnStyles: {
+            0: { cellWidth: 30 },
+            1: { cellWidth: 'auto' },
+            2: { cellWidth: 20, halign: 'center' },
+            3: { cellWidth: 20, halign: 'center' }
+        }
+    });
+
+    // --- MIN INFORMATION (Längst ner - Hämtar Klinik, Kontakt, Tel, E-post från mallen) ---
+    let finalY = doc.lastAutoTable.finalY + 15;
+    const pageHeight = doc.internal.pageSize.height;
+    
+    // Om det blir för trångt, flytta till ny sida
+    if (finalY > pageHeight - 50) {
+        doc.addPage();
+        finalY = 20;
+    }
+
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'bold');
+    doc.text("Min information", 14, finalY);
+    doc.setFont(undefined, 'normal');
+    
+    const myInfoBlock = [
+        `Interventionell Radiologi ${location}`,
+        settings.clinic || "",
+        settings.contact || "",
+        settings.phone || "",
+        settings.email || ""
+    ].filter(line => line.trim() !== "");
+
+    doc.text(myInfoBlock, 14, finalY + 6);
+
+    // --- HÄLSNING (Fixerad i botten på sista sidan) ---
+    doc.setFontSize(9);
+    doc.setFont(undefined, 'italic');
+    doc.text("Hoppas ni har en bra dag", 14, pageHeight - 10);
+
+    const fileName = `Bestallning_${supplier}_${dateStr}.pdf`.replace(/\s+/g, '_');
+    doc.save(fileName);
+}
+
+    function openTemplateSettings() {
+    const location = currentUserLocation || "Malmö";
+    
+    document.getElementById("templateLocationTitle").textContent = location;
+    
+    const settings = templateSettings[location] || templateSettings.Malmö;
+
+    document.getElementById("templateClinic").value = settings.clinic || "";
+    document.getElementById("templateContact").value = settings.contact || "";
+    document.getElementById("templatePhone").value = settings.phone || "";
+    document.getElementById("templateEmail").value = settings.email || "";
+    document.getElementById("templateAddress").value = settings.address || "";
+    document.getElementById("templateInvoiceAddress").value = settings.invoiceAddress || "";
+    document.getElementById("templateExtra").value = settings.extra || "";
+
+    document.getElementById("templateSettingsModal").classList.remove("hidden");
+}
+function showHistoryModal() {
+    const container = document.getElementById("historyList");
+    container.innerHTML = "";
+
+    if (allOrders.length === 0) {
+        container.innerHTML = `<p class="text-slate-400 text-center py-20">Inga beställningar för ${currentUserLocation || "denna enhet"} ännu.</p>`;
+        document.getElementById("historyModal").classList.remove("hidden");
+        return;
+    }
+
+    // Separera beställningar
+    const beställda = allOrders.filter(order => order.status === "Beställd");
+    const inlevererade = allOrders.filter(order => order.status === "Inlevererad");
+
+    let html = `
+        <div class="flex gap-4 mb-6">
+            <button onclick="filterHistory('all')" id="btnAll" 
+                    class="flex-1 py-3 bg-emerald-600 text-white rounded-2xl font-medium">Alla (${allOrders.length})</button>
+            <button onclick="filterHistory('beställda')" id="btnBeställda" 
+                    class="flex-1 py-3 bg-amber-500 text-white rounded-2xl font-medium">Beställda (${beställda.length})</button>
+            <button onclick="filterHistory('inlevererade')" id="btnInlevererade" 
+                    class="flex-1 py-3 bg-emerald-700 text-white rounded-2xl font-medium">Inlevererade (${inlevererade.length})</button>
+        </div>
+        <div id="historyContent"></div>
+    `;
+
+    container.innerHTML = html;
+    filterHistory('all');   // Visa alla som default
+
+    document.getElementById("historyModal").classList.remove("hidden");
+}
+function closeHistoryModal() { 
+    document.getElementById("historyModal").classList.add("hidden"); 
+}
+
+function filterHistory(type, showAll = false) {
+    const container = document.getElementById("historyContent");
+    container.innerHTML = "";
+
+    let filteredOrders = allOrders;
+
+    if (type === "beställda") {
+        filteredOrders = allOrders.filter(o => o.status === "Beställd");
+    } else if (type === "inlevererade") {
+        filteredOrders = allOrders.filter(o => o.status === "Inlevererad");
+    }
+
+    if (filteredOrders.length === 0) {
+        container.innerHTML = `<p class="text-slate-400 text-center py-12">Inga beställningar i denna kategori.</p>`;
+        return;
+    }
+
+    const limit = 5;
+    const visibleOrders = showAll ? filteredOrders : filteredOrders.slice(0, limit);
+    const hasMore = filteredOrders.length > limit && !showAll;
+
+    visibleOrders.forEach(order => {
+        let itemsHtml = '';
+        order.items.forEach(i => itemsHtml += `<div class="text-sm">- ${i.name} × ${i.qty}</div>`);
+
+        const div = document.createElement("div");
+        div.className = "bg-white border border-slate-200 rounded-2xl p-6 mb-4";
+        div.innerHTML = `
+            <div class="flex justify-between items-start">
+                <div>
+                    <p class="text-sm text-slate-500">${new Date(order.date).toLocaleDateString('sv-SE')}</p>
+                    <p class="font-semibold">${order.totalItems} artiklar</p>
+                </div>
+                <span class="px-4 py-1 text-xs font-bold rounded-full ${order.status === 'Beställd' ? 'status-beställd' : 'status-inlevererad'}">${order.status}</span>
+            </div>
+            <div class="mt-4 text-sm text-slate-600">${itemsHtml}</div>
+            <div class="flex gap-3 mt-6">
+                ${order.status === 'Beställd' ? 
+                    `<button onclick="inlevereraOrder('${order.id}'); closeHistoryModal();" class="flex-1 py-3 bg-emerald-600 text-white rounded-2xl font-medium">Inleverera</button>` : ''}
+                <button onclick="deleteOrder('${order.id}'); closeHistoryModal();" class="flex-1 py-3 bg-red-600 text-white rounded-2xl font-medium">Radera</button>
+            </div>
+        `;
+        container.appendChild(div);
+    });
+
+    if (hasMore) {
+        const btn = document.createElement("button");
+        btn.className = "w-full mt-4 py-3 border border-slate-300 text-slate-500 font-medium rounded-2xl hover:bg-slate-50";
+        btn.textContent = `Visa alla (${filteredOrders.length} st)`;
+        btn.onclick = () => filterHistory(type, true);
+        container.appendChild(btn);
+    }
+}
+
+// Real-time listeners
+firebase.auth().onAuthStateChanged(user => {
+    if (user) {
+        itemsCol.onSnapshot(snapshot => {
+            items = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            supplierInfo = {};
+            items.forEach(item => {
+                const sup = (item.supplier || "").toUpperCase().trim();
+                if (sup && !supplierInfo[sup]) {
+                    supplierInfo[sup] = {
+                        email: item.supplierEmail || "",
+                        contact: item.supplierContact || "",
+                        phone: item.supplierPhone || "",
+                        address: item.supplierAddress || "",
+                        extra: item.supplierExtra || ""
+                    };
+                }
+            });
+            render();
+            setSync('ok');
+            populateAllSupplierDropdowns();
+        });
+
+        loadOrders();
+        loadTemplateSettings();
+        loadSuppliers();
+    }
+});
+
+
+// ===================== ANVÄNDARHANTERING =====================
+function showUserManagement() {
+    if (!isAdmin) {
+        alert("Endast admin (190862) har tillgång till denna funktion.");
+        return;
+    }
+    loadUserList();
+    document.getElementById("userManagementModal").classList.remove("hidden");
+}
+
+function closeUserModal() {
+    document.getElementById("userManagementModal").classList.add("hidden");
+}
+
+// ===================== DOLJ FEL ENHET I REDIGERA MODAL =====================
+function hideUnauthorizedLocationFields() {
+    const labels = document.querySelectorAll('#editModal label');
+    let malmoRow = null;
+    let lundRow = null;
+
+    labels.forEach(label => {
+        const text = label.textContent.trim();
+        if (text === "Malmö") malmoRow = label.closest('div');
+        if (text === "Lund") lundRow = label.closest('div');
+    });
+
+    if (!malmoRow || !lundRow) return;
+
+    // Logik som gäller för ALLA användare (inklusive admin)
+    if (currentLocationFilter === "Malmö") {
+        malmoRow.style.display = "block";
+        lundRow.style.display = "none";
+    } 
+    else if (currentLocationFilter === "Lund") {
+        malmoRow.style.display = "none";
+        lundRow.style.display = "block";
+    } 
+    else {
+        // "Båda" eller ingen filter vald
+        malmoRow.style.display = "block";
+        lundRow.style.display = "block";
+    }
+}
+
+// ===================== INLOGGNING + ADMIN =====================
+let currentUser = null;
+let isAdmin = false;
+
+async function attemptLogin() {
+    const username = document.getElementById("loginUsername").value.trim();
+    const password = document.getElementById("loginPassword").value.trim();
+    const errorEl = document.getElementById("loginError");
+    errorEl.classList.add("hidden");
+
+    if (username.length !== 6 || !/^\d{6}$/.test(username)) {
+        errorEl.textContent = "Användarnamn måste vara exakt 6 siffror";
+        errorEl.classList.remove("hidden");
+        return;
+    }
+
+    try {
+        const email = `${username}@ir.se`;
+        await firebase.auth().signInWithEmailAndPassword(email, password);
+
+        const userDoc = await db.collection('users').doc(username).get();
+        if (!userDoc.exists) {
+            errorEl.textContent = "Användaren finns inte i systemet";
+            errorEl.classList.remove("hidden");
+            await firebase.auth().signOut();
+            return;
+        }
+
+        const userData = userDoc.data();
+        currentUser = { username, ...userData };
+        isAdmin = (username === "190862") || (userData.isAdmin === true);
+
+        if (isAdmin) {
+            showLocationSelector();
+        } else {
+            currentLocationFilter = userData.allowedLocations?.[0] || "Malmö";
+            document.getElementById("loginModal").style.display = "none";
+            initAppAfterLogin();
+        }
+    } catch (err) {
+        console.error(err);
+        if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
+            errorEl.textContent = "Fel lösenord";
+        } else if (err.code === "auth/user-not-found") {
+            errorEl.textContent = "Användaren finns inte";
+        } else {
+            errorEl.textContent = "Ett fel uppstod vid inloggning";
+        }
+        errorEl.classList.remove("hidden");
+    }
+}
+
+async function addNewUser() {
+    if (!isAdmin) return alert("Endast admin får lägga till nya användare!");
+
+    const username = document.getElementById("newUsername").value.trim();
+    const password = document.getElementById("newPassword").value.trim();
+    const isNewAdmin = confirm("Ska denna användare vara ADMIN?");
+
+    if (username.length !== 6 || !/^\d{6}$/.test(username)) {
+        return alert("Användarnamn måste vara exakt 6 siffror");
+    }
+    if (!password) return alert("Ange ett lösenord");
+
+    try {
+        const email = `${username}@ir.se`;
+        await firebase.auth().createUserWithEmailAndPassword(email, password);
+
+        await db.collection('users').doc(username).set({
+            isAdmin: isNewAdmin,
+            allowedLocations: isNewAdmin ? ["Malmö", "Lund"] : ["Malmö"],
+            createdBy: currentUser.username,
+            createdAt: new Date().toISOString()
+        });
+
+        alert(`✅ Användare ${username} skapad!${isNewAdmin ? ' (ADMIN)' : ''}`);
+        document.getElementById("newUsername").value = "";
+        document.getElementById("newPassword").value = "";
+        loadUserList();
+    } catch (err) {
+        if (err.code === "auth/email-already-in-use") {
+            alert("Den här användaren finns redan i systemet");
+        } else {
+            alert("Fel: " + err.message);
+        }
+    }
+}
+
+async function loadUserList() {
+    const snap = await db.collection('users').get();
+    let html = `<p class="text-sm font-bold text-slate-500 mb-4">Alla användare (${snap.size} st)</p>`;
+
+    snap.forEach(doc => {
+        const user = doc.data();
+        const isUserAdmin = user.isAdmin === true;
+        const allowed = user.allowedLocations || ["Malmö"];
+        const allowedText = allowed.join(" + ");
+
+        html += `
+            <div class="bg-slate-50 p-5 rounded-2xl mb-3">
+                <div class="flex justify-between items-center">
+                    <div>
+                        <span class="font-mono font-semibold">${doc.id}</span>
+                        ${isUserAdmin ? '<span class="ml-2 text-amber-600 font-bold">★ ADMIN</span>' : ''}
+                    </div>
+                    <span class="text-xs bg-white px-3 py-1 rounded-xl border">${allowedText}</span>
+                </div>
+               
+                <div class="mt-3 flex gap-2">
+                    <button onclick="updateUserLocation('${doc.id}', 'Malmö')" 
+                            class="flex-1 text-xs py-2 rounded-xl ${allowed.includes('Malmö') ? 'bg-emerald-600 text-white' : 'bg-slate-200'}">
+                        Malmö
+                    </button>
+                    <button onclick="updateUserLocation('${doc.id}', 'Lund')" 
+                            class="flex-1 text-xs py-2 rounded-xl ${allowed.includes('Lund') ? 'bg-emerald-600 text-white' : 'bg-slate-200'}">
+                        Lund
+                    </button>
+                    <button onclick="updateUserLocation('${doc.id}', 'Both')" 
+                            class="flex-1 text-xs py-2 rounded-xl ${allowed.includes('Malmö') && allowed.includes('Lund') ? 'bg-emerald-600 text-white' : 'bg-slate-200'}">
+                        Båda
+                    </button>
+                </div>
+
+                ${doc.id !== "190862" ? `
+                <button onclick="deleteUser('${doc.id}')" 
+                        class="mt-3 w-full py-2 text-xs bg-red-600 hover:bg-red-700 text-white rounded-xl">
+                    🗑 Radera användare
+                </button>` : ''}
+            </div>`;
+    });
+
+    document.getElementById("userList").innerHTML = html;
+}
+
+async function deleteUser(username) {
+    if (!isAdmin) return alert("Endast admin kan radera användare");
+    if (username === "190862") return alert("Huvudadmin kan inte raderas");
+
+   const okDelUser = await showConfirm(`Vill du verkligen radera användaren ${username}?\nDetta går inte att ångra.`, { confirmText: "Ja, radera", danger: true, icon: "👤" });
+    if (!okDelUser) return;
+
+    try {
+        await db.collection('users').doc(username).delete();
+        showToast(`✅ Användare ${username} har raderats`, "success");
+        loadUserList();
+    } catch (err) {
+        alert("Fel vid radering: " + err.message);
+    }
+}
+
+async function updateUserLocation(username, mode) {
+    let allowed = [];
+    if (mode === "Both") {
+        allowed = ["Malmö", "Lund"];
+    } else if (mode === "Malmö") {
+        allowed = ["Malmö"];
+    } else if (mode === "Lund") {
+        allowed = ["Lund"];
+    }
+    try {
+        await db.collection('users').doc(username).update({
+            allowedLocations: allowed
+        });
+        showToast(`✅ ${username} har nu tillgång till: ${allowed.join(" + ")}`, "success");
+        loadUserList();
+    } catch (err) {
+        alert("Fel vid uppdatering: " + err.message);
+    }
+}
+
+// ===================== ADMIN - VÄLJ ENHET VID INLOGGNING =====================
+function showLocationSelector() {
+    const modal = document.getElementById("loginModal");
+  
+    modal.innerHTML = `
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md p-10">
+            <div class="text-center mb-8">
+                <div class="w-20 h-20 bg-emerald-600 text-white rounded-2xl flex items-center justify-center text-5xl mx-auto shadow-lg">🏥</div>
+                <h1 class="text-3xl font-black mt-6">Välj enhet</h1>
+                <p class="text-slate-500 mt-2">Admin - Interventionell Radiologi v8.24.2</p>
+            </div>
+          
+            <div class="space-y-4">
+                <button onclick="selectLocation('Malmö')" class="w-full py-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-3xl text-xl shadow-md">Malmö</button>
+                <button onclick="selectLocation('Lund')" class="w-full py-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-3xl text-xl shadow-md">Lund</button>
+            </div>
+            
+            <p class="text-center text-xs text-slate-400 mt-8">
+                Du ser endast beställningar och saldo för den valda enheten
+            </p>
+        </div>
+    `;
+}
+
+function selectLocation(location) {
+    currentLocationFilter = location;
+    currentUserLocation = location;     // Sätt enheten för användaren
+    document.getElementById("loginModal").style.display = "none";
+    initAppAfterLogin();
+}
+
+function initAppAfterLogin() {
+    if (isAdmin) {
+        document.getElementById("adminBtn").classList.remove("hidden");
+document.getElementById("pdfImportBtn").classList.remove("hidden");
+    }
+
+    // Se till att vi alltid har en specifik enhet (ingen "båda")
+    currentUserLocation = currentLocationFilter || "Malmö";
+
+    const locationSelect = document.getElementById("locationFilter");
+    if (locationSelect) {
+        locationSelect.value = currentUserLocation;
+        if (!isAdmin) {
+            locationSelect.disabled = true;
+            locationSelect.title = `Du har bara behörighet till ${currentUserLocation}`;
+        }
+    }
+
+    render();
+    loadOrders();                    // Ladda bara beställningar för rätt enhet
+    const locationText = currentUserLocation;
+    const displayName = locationText === "Lund" ? "Angioröntgen" : locationText;
+if (currentUserLocation === "Lund") {
+    document.getElementById("mainTitle").textContent = "Angioröntgen";
+}
+showToast(`✅ Inloggad som ${currentUser.username} (${displayName})`, 'success');
+
+}
+
+// ==================== LÅGT SALDO MODAL (KRITISKA RÖDA) ====================
+function showOrderModal() {
+    const container = document.getElementById("orderListContent");
+    container.innerHTML = "";
+
+    // VIKTIGT: Använd ALLTID den enhet användaren är inloggad på
+    const location = currentUserLocation || "Malmö";
+
+    const lowItems = items.filter(item => {
+        const qty = getStockForLocation(item, location);
+        const minLevel = item.minLevel?.[location] || 2;
+        return qty <= minLevel;
+    });
+
+    if (lowItems.length === 0) {
+        container.innerHTML = `
+            <p class="text-center py-12 text-emerald-600 font-medium">
+                ✅ Inga artiklar har lågt saldo på ${location} just nu
+            </p>`;
+    } else {
+        lowItems.forEach(item => {
+            const qty = getStockForLocation(item, location);
+            const minLevel = item.minLevel?.[location] || 2;
+
+            const div = document.createElement("div");
+            div.className = "bg-red-50 border border-red-100 p-5 rounded-2xl flex justify-between items-center cursor-pointer hover:bg-red-100 transition-all";
+            div.onclick = () => {
+                closeOrderModal();
+                editItem(item.id);
+            };
+            div.innerHTML = `
+                <div class="flex-1">
+                    <div class="font-semibold">${item.name}</div>
+                    <div class="text-xs text-slate-500">${item.supplier || '—'}</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-xs uppercase tracking-widest text-red-600 mb-1">${location}</div>
+                    <div class="text-3xl font-black text-red-600">${qty}</div>
+                    <div class="text-xs text-red-500">larm: ${minLevel}</div>
+                </div>
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    // Uppdatera modal-titel så det syns vilken enhet det gäller
+    document.getElementById("orderModal").querySelector("h3").innerHTML = `
+        ⚠️ Lågt lagersaldo – ${location}
+    `;
+
+    document.getElementById("orderModal").classList.remove("hidden");
+}
+
+function closeOrderModal() {
+    document.getElementById("orderModal").classList.add("hidden");
+}
+
+// ===================== LOGGA UT =====================
+async function logout() {
+    if (confirm("Vill du logga ut?")) {
+        await firebase.auth().signOut();
+        currentUser = null;
+        isAdmin = false;
+        currentLocationFilter = "";
+        currentUserLocation = "";
+        currentOrderItems = [];
+        document.getElementById("loginModal").innerHTML = `
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-10">
+        <div class="text-center mb-8">
+            <div class="w-16 h-16 bg-emerald-600 text-white rounded-xl flex items-center justify-center text-3xl mx-auto">🏥</div>
+            <h1 class="text-2xl font-semibold mt-5 text-slate-800">Interventionell Radiologi</h1>
+            <p class="text-slate-400 text-sm mt-1">v8.24.2 – Inloggning</p>
+        </div>
+        <div class="space-y-6">
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-widest text-slate-500 mb-2">Användarnamn (6 siffror)</label>
+                <input id="loginUsername" type="text" maxlength="6" inputmode="numeric" 
+                       class="w-full border border-slate-200 rounded-xl px-5 py-3 text-base outline-none focus:border-emerald-400" 
+                       placeholder="t.ex. 190862">
+            </div>
+            <div>
+                <label class="block text-xs font-bold uppercase tracking-widest text-slate-500 mb-2">Lösenord</label>
+                <input id="loginPassword" type="password" 
+                       class="w-full border border-slate-200 rounded-xl px-5 py-3 text-base outline-none focus:border-emerald-400" 
+                       placeholder="Lösenord">
+            </div>
+            <button onclick="attemptLogin()" 
+                    class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-base">
+                Logga in
+            </button>
+        </div>
+        <div id="loginError" class="text-red-600 text-center mt-4 hidden"></div>
+    </div>`;
+        document.getElementById("loginModal").style.display = "flex";
+        const u = document.getElementById("loginUsername");
+        const p = document.getElementById("loginPassword");
+        function handleLoginEnter(e) {
+            if (e.key === "Enter") { e.preventDefault(); attemptLogin(); }
+        }
+        if (u) u.addEventListener("keydown", handleLoginEnter);
+        if (p) p.addEventListener("keydown", handleLoginEnter);
+        showToast("Du har loggats ut", "success");
+    }
+}
+
+// ===================== ENTER-STÖD FÖR INLOGGNING =====================
+document.addEventListener("DOMContentLoaded", function() {
+    const usernameInput = document.getElementById("loginUsername");
+    const passwordInput = document.getElementById("loginPassword");
+    function handleLoginEnter(e) {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            attemptLogin();
+        }
+    }
+    if (usernameInput) usernameInput.addEventListener("keydown", handleLoginEnter);
+    if (passwordInput) passwordInput.addEventListener("keydown", handleLoginEnter);
+});
+
+// ==================== PDF IMPORT (ENDAST ADMIN) ====================
+let parsedPdfItems = [];
+
+async function handlePdfImport(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = '';
+
+    const statusEl = document.getElementById("pdfImportStatus");
+    const previewEl = document.getElementById("pdfImportPreview");
+    const confirmBtn = document.getElementById("pdfConfirmBtn");
+
+    statusEl.textContent = "⏳ Läser PDF...";
+    previewEl.innerHTML = "";
+    confirmBtn.classList.add("hidden");
+    parsedPdfItems = [];
+
+    document.getElementById("pdfImportModal").classList.remove("hidden");
+// Fyll leverantörslistan
+        const supplierSelect = document.getElementById("pdfSupplierSelect");
+        supplierSelect.innerHTML = '<option value="">Välj leverantör...</option>';
+        const allSuppliers = [...new Set(items.map(i => (i.supplier || "ÖVRIGT").toUpperCase().trim()))].sort();
+        allSuppliers.forEach(sup => {
+            const opt = document.createElement("option");
+            opt.value = sup;
+            opt.textContent = sup;
+            supplierSelect.appendChild(opt);
+        });
+        // Försök förvälja leverantör om den detekteras från PDF-namnet
+        const pdfFileName = file.name.toUpperCase();
+        const autoMatch = allSuppliers.find(s => pdfFileName.includes(s));
+        if (autoMatch) supplierSelect.value = autoMatch;
+
+    
+       try {
+        const pdfjsLib = window['pdfjs-dist/build/pdf'];
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const page = await pdf.getPage(1);
+
+        // Steg 1: Försök läsa text direkt från PDF (fungerar för digitala PDF:er)
+        statusEl.textContent = "🔍 Försöker läsa text direkt från PDF...";
+        let fullText = "";
+        let usedOCR = false;
+
+        try {
+            const textContent = await page.getTextContent();
+            // Bygg upp text med radbrytningar baserat på y-position
+            const textitems = textContent.items;
+            let lastY = null;
+            for (const item of textitems) {
+                const y = Math.round(item.transform[5]);
+                if (lastY !== null && Math.abs(y - lastY) > 5) {
+                    fullText += "\n";
+                }
+                fullText += item.str + " ";
+                lastY = y;
+            }
+            fullText = fullText.trim();
+        } catch(e) {
+            fullText = "";
+        }
+
+        // Steg 2: Rendera sidan som bild (visas alltid som förhandsgranskning)
+        const scale = 2.5;
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement("canvas");
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+
+        previewEl.innerHTML = `
+            <div class="mb-4 rounded-2xl overflow-hidden border border-slate-200">
+                <img src="${canvas.toDataURL()}" class="w-full">
+            </div>
+            <div class="text-center text-slate-400 text-sm animate-pulse">Analyserar...</div>
+        `;
+
+        // Steg 3: Om direktläsning gav för lite text – kör OCR
+        const wordCount = fullText.split(/\s+/).filter(w => w.length > 1).length;
+        if (wordCount < 10) {
+            usedOCR = true;
+            statusEl.textContent = "🔍 Inscannad PDF – kör OCR (10–20 sekunder)...";
+            const result = await Tesseract.recognize(canvas, 'swe+eng', {
+                logger: m => {
+                    if (m.status === 'recognizing text') {
+                        const pct = Math.round(m.progress * 100);
+                        statusEl.textContent = `🔍 OCR: ${pct}%`;
+                    }
+                }
+            });
+            fullText = result.data.text;
+        } else {
+            statusEl.textContent = `✅ Text läst direkt från PDF (${wordCount} ord hittade)`;
+        }
+
+        // Steg 4: Tolka texten
+        statusEl.textContent = "🔎 Tolkar artiklar...";
+        const parsed = parsePdfTextToItems(fullText);
+
+        if (!parsed || parsed.length === 0) {
+            statusEl.textContent = "❌ Inga artiklar hittades. Försök med en tydligare scan.";
+            previewEl.innerHTML = `
+                <div class="bg-slate-50 rounded-2xl p-4 text-xs font-mono text-slate-500 whitespace-pre-wrap max-h-60 overflow-auto">${fullText || "(ingen text läst)"}</div>
+            `;
+            return;
+        }
+
+        // Steg 5: Matcha mot systemet
+        const cleanStr = s => (s || "").toUpperCase().replace(/[\s\-\.]/g, "");
+
+        parsedPdfItems = parsed.map(p => {
+            const pArt = cleanStr(p.articleNumber);
+            const pName = (p.name || "").toLowerCase().trim();
+
+            const matched = items.find(i => {
+                // Exakt artikelnummer (rensat mellanslag + skiftlägesokänsligt)
+                if (pArt && pArt.length >= 3) {
+                    const iArt = cleanStr(i.articleNumber);
+                    if (iArt && iArt === pArt) return true;
+                }
+                // Fallback: exakt namnmatchning
+                const iName = (i.name || "").toLowerCase().trim();
+                if (pName.length >= 5 && iName === pName) return true;
+                return false;
+            });
+
+            return {
+                itemId: matched?.id || null,
+                name: matched?.name || p.name || "Okänd artikel",
+                articleNumber: matched?.articleNumber || p.articleNumber || "",
+                qty: Math.max(1, Math.round(parseFloat(p.qty) || 1)),
+                supplier: p.supplier || "",
+                matched: !!matched
+            };
+        });
+
+        const matchedCount = parsedPdfItems.filter(i => i.matched).length;
+        statusEl.textContent = `✅ Hittade ${parsedPdfItems.length} rader (${matchedCount} matchade mot systemet) – granska och bekräfta:`;
+        previewEl.innerHTML = "";
+
+        // Visa rå OCR-text så man kan se vad som lästes
+        const toggleDiv = document.createElement("div");
+        toggleDiv.className = "mb-4";
+        toggleDiv.innerHTML = `
+            <button onclick="this.nextElementSibling.classList.toggle('hidden')" 
+                    class="text-xs text-slate-400 underline">Visa rå OCR-text</button>
+            <pre class="hidden mt-2 bg-slate-50 rounded-2xl p-4 text-xs font-mono text-slate-500 whitespace-pre-wrap max-h-40 overflow-auto">${fullText}</pre>
+        `;
+        previewEl.appendChild(toggleDiv);
+
+       parsedPdfItems.forEach((item, index) => {
+            const div = document.createElement("div");
+            div.className = `p-4 rounded-2xl border flex flex-col gap-3 ${item.matched ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`;
+            
+            // Bygg dropdown med alla artiklar för manuell koppling
+            const optionsHtml = items.map(i => 
+                `<option value="${i.id}" ${item.itemId === i.id ? 'selected' : ''}>${i.name} (${i.articleNumber || '—'})</option>`
+            ).join('');
+
+            div.innerHTML = `
+                <div class="flex justify-between items-start gap-4">
+                    <div class="flex-1">
+                        <div class="font-semibold text-sm">${item.name}</div>
+                        <div class="text-xs text-slate-500">Art.nr: ${item.articleNumber || '—'} 
+                            ${item.matched 
+                                ? '<span class="text-emerald-600 font-bold ml-2">✓ Matchad</span>' 
+                                : '<span class="text-amber-600 font-bold ml-2">⚠️ Ej matchad – koppla manuellt nedan</span>'}
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <button onclick="changePdfQty(${index}, -1)" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold">-</button>
+                        <input type="number" value="${item.qty}" min="1"
+                               onchange="parsedPdfItems[${index}].qty = Math.max(1, parseInt(this.value)||1)"
+                               class="w-16 border border-slate-300 rounded-xl px-2 py-1 text-center text-sm font-bold">
+                        <button onclick="changePdfQty(${index}, 1)" class="w-8 h-8 bg-emerald-100 hover:bg-emerald-200 rounded-xl font-bold">+</button>
+                        <button onclick="removePdfItem(${index})" class="w-8 h-8 bg-red-100 hover:bg-red-200 text-red-600 rounded-xl font-bold text-lg leading-none">×</button>
+                    </div>
+                </div>
+                ${!item.matched ? `
+                <div class="flex items-center gap-2">
+                    <label class="text-xs text-slate-500 whitespace-nowrap">Koppla till:</label>
+                    <select onchange="linkPdfItem(${index}, this.value)" 
+                            class="flex-1 text-xs border border-amber-300 rounded-xl px-3 py-2 bg-white">
+                        <option value="">— Välj artikel i systemet —</option>
+                        ${optionsHtml}
+                    </select>
+                </div>` : ''}
+            `;
+            previewEl.appendChild(div);
+        });
+
+       confirmBtn.classList.remove("hidden");
+
+    } catch (err) {
+        console.error(err);
+        statusEl.textContent = "❌ Fel: " + err.message;
+    }
+}
+
+// ==================== PDF PARSING LOGIK ====================
+
+function parsePdfTextToItems(text) {
+    const results = [];
+    const seen = new Set();
+    const lines = text.split(/[\n\r]+/).map(l => l.trim()).filter(l => l.length > 1);
+    const fullTextUpper = text.toUpperCase();
+    
+    // === 1. FÖRBÄTTRAD LEVERANTÖRSSÖKNING (Förlåtande) ===
+    let detectedSupplier = "";
+    const supplierNames = [...new Set(items.map(i => 
+        (i.supplier || "").toUpperCase().trim()
+    ))].filter(s => s.length > 2);
+
+    // Hjälpfunktion för att räkna överlappande tecken (Levenshtein-liknande logik)
+    function isCloseEnough(str, target) {
+        if (str.includes(target)) return true; // Exakt träff
+        
+        // Om målet är långt (t.ex. "MERMAID MEDICAL"), kolla delar av det
+        const words = target.split(/\s+/);
+        for (let word of words) {
+            if (word.length > 3 && str.includes(word)) return true;
+        }
+        return false;
+    }
+
+    for (const sup of supplierNames) {
+        // Vi kollar både hela namnet och enskilda ord i namnet
+        if (isCloseEnough(fullTextUpper, sup)) {
+            detectedSupplier = sup;
+            break;
+        }
+    }
+
+    // Fallback med extra hög tolerans för just Mermaid eller vanliga felstavningar
+    if (!detectedSupplier) {
+        if (/MERMA|MEDIC|MEDICAL/i.test(fullTextUpper) && /MERMAID/i.test(fullTextUpper) === false) {
+             // Om vi ser "MERMA" men inte hela ordet, gissa på Mermaid
+             detectedSupplier = "MERMAID MEDICAL";
+        }
+    }
+
+    // === 2. SLÅ IHOP RADER (Hantera CE och brutna rader) ===
+    const mergedLines = [];
+    for (let i = 0; i < lines.length; i++) {
+        let line = lines[i];
+        if (i < lines.length - 1) {
+            const next = lines[i + 1].trim();
+            // Om raden slutar med bindestreck eller nästa rad är ett kort bihang (t.ex. CE)
+            if (line.endsWith('-') || /^(CE|EN|REF|ST|PCS)$/i.test(next) || next.length < 5) {
+                line = line.replace(/-$/, '') + (next.startsWith('-') ? '' : '-') + next;
+                i++;
+            }
+        }
+        mergedLines.push(line.trim());
+    }
+
+    // === 3. HITTA START (Header-detektering) ===
+    let startIndex = 0;
+    for (let i = 0; i < mergedLines.length; i++) {
+        const lower = mergedLines[i].toLowerCase();
+        if ((lower.includes("art") || lower.includes("ref")) && (lower.includes("antal") || lower.includes("qty"))) {
+            startIndex = i + 1;
+            break;
+        }
+    }
+
+    // === 4. PARSERA RADER ===
+    for (let i = startIndex; i < mergedLines.length; i++) {
+        const line = mergedLines[i];
+        if (line.length < 10 || /lotnr|exp\.|faktura|sida|leverans/i.test(line)) continue;
+
+        const tokens = line.split(/\s+/);
+        
+        // Hitta QTY (leta efter sista siffran som inte är gigantisk)
+        let qtyIndex = -1;
+        for (let t = tokens.length - 1; t >= 1; t--) {
+            if (/^\d+$/.test(tokens[t])) {
+                const val = parseInt(tokens[t]);
+                if (val > 0 && val < 5000 && val !== new Date().getFullYear()) {
+                    qtyIndex = t;
+                    break;
+                }
+            }
+        }
+        if (qtyIndex === -1) continue;
+
+        const qty = parseInt(tokens[qtyIndex]);
+        const beforeQty = tokens.slice(0, qtyIndex);
+
+        // Artikelnummer-identifiering (Generell: Första token om den innehåller siffror)
+        let artNr = "";
+        let nameStart = 0;
+        if (beforeQty.length > 0) {
+            const first = beforeQty[0];
+            // Om första ordet har minst en siffra och är 3+ tecken, anta att det är art.nr
+            if (/\d/.test(first) && first.length >= 3) {
+                artNr = first;
+                nameStart = 1;
+            }
+        }
+
+        const name = beforeQty.slice(nameStart).join(" ").trim();
+        if (!name || name.length < 2) continue;
+
+        // Unik nyckel för att slippa dubbletter från PDF-sidor
+        const key = (artNr + name).toLowerCase().substring(0, 40);
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        results.push({
+            name: name,
+            articleNumber: artNr,
+            qty: qty,
+            supplier: detectedSupplier || "Okänd leverantör"
+        });
+    }
+    return results;
+}
+
+// ==================== UI & HANTERING ====================
+
+
+function renderPdfPreview() {
+    const previewEl = document.getElementById("pdfImportPreview");
+    // Spara undan ev. header/väljare om den finns
+    const supplierSelect = document.getElementById("pdfSupplierSelect")?.parentElement;
+    previewEl.innerHTML = "";
+    if (supplierSelect) previewEl.appendChild(supplierSelect);
+
+    parsedPdfItems.forEach((item, i) => {
+        const div = document.createElement("div");
+        div.className = `p-4 rounded-2xl border flex justify-between items-center gap-4 ${item.matched ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`;
+        div.innerHTML = `
+            <div class="flex-1">
+                <div class="font-semibold text-sm">${item.name}</div>
+                <div class="text-xs text-slate-500">Art.nr: ${item.articleNumber || '—'} 
+                    ${item.matched 
+                        ? '<span class="text-emerald-600 font-bold ml-2">✓ Hittad</span>' 
+                        : '<span class="text-amber-600 font-bold ml-2">⚠️ Ej matchad</span>'}
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="changePdfQty(${i}, -1)" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold">-</button>
+                <input type="number" value="${item.qty}" min="1"
+                       onchange="parsedPdfItems[${i}].qty = Math.max(1, parseInt(this.value)||1)"
+                       class="w-16 border border-slate-300 rounded-xl px-2 py-1 text-center text-sm font-bold">
+                <button onclick="changePdfQty(${i}, 1)" class="w-8 h-8 bg-emerald-100 hover:bg-emerald-200 rounded-xl font-bold">+</button>
+                <button onclick="removePdfItem(${i})" class="w-8 h-8 bg-red-100 hover:bg-red-200 text-red-600 rounded-xl font-bold text-lg">×</button>
+            </div>
+        `;
+        previewEl.appendChild(div);
+    });
+
+    const statusEl = document.getElementById("pdfImportStatus");
+    const matchedCount = parsedPdfItems.filter(i => i.matched).length;
+    statusEl.textContent = `✅ ${parsedPdfItems.length} artiklar (${matchedCount} matchade)`;
+}
+
+function linkPdfItem(index, itemId) {
+    if (!itemId) {
+        parsedPdfItems[index].itemId = null;
+        parsedPdfItems[index].matched = false;
+        return;
+    }
+    const found = items.find(i => i.id === itemId);
+    if (found) {
+        parsedPdfItems[index].itemId = found.id;
+        parsedPdfItems[index].name = found.name;
+        parsedPdfItems[index].articleNumber = found.articleNumber || "";
+        parsedPdfItems[index].matched = true;
+        showToast(`✅ Kopplad till: ${found.name}`, "success");
+    }
+}
+
+function changePdfQty(index, delta) {
+    parsedPdfItems[index].qty = Math.max(1, parsedPdfItems[index].qty + delta);
+    const inputs = document.querySelectorAll("#pdfImportPreview input[type=number]");
+    if (inputs[index]) inputs[index].value = parsedPdfItems[index].qty;
+}
+
+function removePdfItem(index) {
+    parsedPdfItems.splice(index, 1);
+    const previewEl = document.getElementById("pdfImportPreview");
+    const toggleDiv = previewEl.querySelector("div:first-child");
+    previewEl.innerHTML = "";
+    if (toggleDiv) previewEl.appendChild(toggleDiv);
+
+    parsedPdfItems.forEach((item, i) => {
+        const div = document.createElement("div");
+        div.className = `p-4 rounded-2xl border flex justify-between items-center gap-4 ${item.matched ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`;
+        div.innerHTML = `
+            <div class="flex-1">
+                <div class="font-semibold text-sm">${item.name}</div>
+                <div class="text-xs text-slate-500">Art.nr: ${item.articleNumber || '—'} 
+                    ${item.matched 
+                        ? '<span class="text-emerald-600 font-bold ml-2">✓ Hittad i systemet</span>' 
+                        : '<span class="text-amber-600 font-bold ml-2">⚠️ Ej matchad</span>'}
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="changePdfQty(${i}, -1)" class="w-8 h-8 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold">-</button>
+                <input type="number" value="${item.qty}" min="1"
+                       onchange="parsedPdfItems[${i}].qty = Math.max(1, parseInt(this.value)||1)"
+                       class="w-16 border border-slate-300 rounded-xl px-2 py-1 text-center text-sm font-bold">
+                <button onclick="changePdfQty(${i}, 1)" class="w-8 h-8 bg-emerald-100 hover:bg-emerald-200 rounded-xl font-bold">+</button>
+                <button onclick="removePdfItem(${i})" class="w-8 h-8 bg-red-100 hover:bg-red-200 text-red-600 rounded-xl font-bold text-lg leading-none">×</button>
+            </div>
+        `;
+        previewEl.appendChild(div);
+    });
+
+    const statusEl = document.getElementById("pdfImportStatus");
+    const matchedCount = parsedPdfItems.filter(i => i.matched).length;
+    statusEl.textContent = `✅ ${parsedPdfItems.length} artiklar kvar (${matchedCount} matchade mot systemet)`;
+}
+
+async function confirmPdfImport() {
+    if (parsedPdfItems.length === 0) {
+        await showAlert("Inga artiklar att spara.", "⚠️");
+        return;
+    }
+
+    const deliveryLocation = currentUserLocation || "Malmö";
+    const detectedSupplier = document.getElementById("pdfSupplierSelect").value || parsedPdfItems[0]?.supplier || "PDF-import";
+
+    const orderData = {
+        date: new Date().toISOString(),
+        status: "Beställd",
+        items: parsedPdfItems.map(i => ({
+            itemId: i.itemId || null,
+            name: i.name,
+            articleNumber: i.articleNumber || "",
+            qty: i.qty,
+            supplier: detectedSupplier
+        })),
+        totalItems: parsedPdfItems.reduce((sum, i) => sum + i.qty, 0),
+        supplier: detectedSupplier,
+        orderedFrom: deliveryLocation,
+        requestedDeliveryTo: deliveryLocation
+    };
+
+    try {
+        await ordersCol.add(orderData);
+        closePdfImportModal();
+        showToast(`✅ Beställning skapad med ${parsedPdfItems.length} artiklar för ${detectedSupplier}!`, "success");
+        loadOrders();
+        switchTab('orders');
+    } catch (err) {
+        alert("Fel vid sparande: " + err.message);
+    }
+}
+
+function closePdfImportModal() {
+    document.getElementById("pdfImportModal").classList.add("hidden");
+    parsedPdfItems = [];
+}
+
+// ==================== UNIVERSELL DIALOG (ersätter alert/confirm) ====================
+function showAlert(message, icon = "ℹ️") {
+    return new Promise(resolve => {
+        document.getElementById("confirmIcon").textContent = icon;
+        document.getElementById("confirmTitle").textContent = "";
+        document.getElementById("confirmMessage").textContent = message;
+        const btns = document.getElementById("confirmButtons");
+        btns.innerHTML = "";
+        const ok = document.createElement("button");
+        ok.className = "w-full py-4 bg-slate-900 text-white font-bold rounded-2xl";
+        ok.textContent = "OK";
+        ok.onclick = () => { document.getElementById("confirmModal").classList.add("hidden"); resolve(); };
+        btns.appendChild(ok);
+        document.getElementById("confirmModal").classList.remove("hidden");
+    });
+}
+
+function showConfirm(message, { confirmText = "Ja", cancelText = "Avbryt", danger = false, icon = "❓" } = {}) {
+    return new Promise(resolve => {
+        document.getElementById("confirmIcon").textContent = icon;
+        document.getElementById("confirmTitle").textContent = "";
+        document.getElementById("confirmMessage").textContent = message;
+        const btns = document.getElementById("confirmButtons");
+        btns.innerHTML = "";
+        const yes = document.createElement("button");
+        yes.className = `w-full py-4 ${danger ? "bg-red-600 hover:bg-red-700" : "bg-emerald-600 hover:bg-emerald-700"} text-white font-bold rounded-2xl`;
+        yes.textContent = confirmText;
+        yes.onclick = () => { document.getElementById("confirmModal").classList.add("hidden"); resolve(true); };
+        const no = document.createElement("button");
+        no.className = "w-full py-4 border border-slate-300 text-slate-500 font-medium rounded-2xl";
+        no.textContent = cancelText;
+        no.onclick = () => { document.getElementById("confirmModal").classList.add("hidden"); resolve(false); };
+        btns.appendChild(yes);
+        btns.appendChild(no);
+        document.getElementById("confirmModal").classList.remove("hidden");
+    });
+}
+
+function toggleHamburger() {
+    const menu = document.getElementById("hamburgerMenu");
+    menu.classList.toggle("hidden");
+}
+
+function closeHamburger() {
+    document.getElementById("hamburgerMenu").classList.add("hidden");
+}
+
+// Stäng menyn om man klickar utanför
+document.addEventListener("click", function(e) {
+    const wrapper = document.getElementById("hamburgerWrapper");
+    if (wrapper && !wrapper.contains(e.target)) {
+        closeHamburger();
+    }
+});
+
+// ==================== LEVERANTÖRSHANTERING ====================
+let allSuppliers = {};
+
+async function loadSuppliers() {
+    try {
+        const doc = await db.collection('settings').doc('suppliers').get();
+        if (doc.exists) {
+            allSuppliers = doc.data();
+        }
+    } catch (err) {
+        console.error("Fel vid laddning av leverantörer:", err);
+    }
+}
+
+async function saveSuppliers() {
+    try {
+        await db.collection('settings').doc('suppliers').set(allSuppliers);
+    } catch (err) {
+        console.error("Fel vid sparande av leverantörer:", err);
+    }
+}
+
+async function openSupplierManager() {
+    await loadSuppliers();
+    renderSupplierList();
+    document.getElementById("supplierManagerModal").classList.remove("hidden");
+}
+
+function closeSupplierManager() {
+    document.getElementById("supplierManagerModal").classList.add("hidden");
+}
+
+function openNewSupplierForm() {
+    document.getElementById("newSupplierForm").classList.remove("hidden");
+    document.getElementById("newSupplierName").focus();
+}
+
+function renderSupplierList() {
+    const container = document.getElementById("supplierList");
+    const keys = Object.keys(allSuppliers).sort();
+
+    if (keys.length === 0) {
+        container.innerHTML = `<p class="text-slate-400 text-sm text-center py-4">Inga leverantörer sparade ännu</p>`;
+        return;
+    }
+
+    container.innerHTML = "";
+    keys.forEach(name => {
+        const sup = allSuppliers[name];
+        const div = document.createElement("div");
+        div.className = "bg-slate-50 border border-slate-200 rounded-xl p-4";
+        div.innerHTML = `
+            <div class="flex justify-between items-start mb-3">
+                <span class="font-semibold text-sm text-slate-800">${name}</span>
+                <button onclick="deleteSupplier('${name}')" class="text-xs text-red-500 hover:text-red-700">🗑 Radera</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs text-slate-500">
+                <div>📧 ${sup.email || '—'}</div>
+                <div>📞 ${sup.phone || '—'}</div>
+                <div>👤 ${sup.contact || '—'}</div>
+                <div>📍 ${sup.address || '—'}</div>
+            </div>
+            <button onclick="console.log('knapp tryckt', '${name}'); openEditSupplier('${name}')" class="mt-3 w-full py-2 border border-slate-300 text-slate-500 rounded-xl text-xs hover:bg-slate-100">✏️ Redigera</button>
+        `;
+        container.appendChild(div);
+    });
+}
+
+async function saveNewSupplier() {
+    const nameInput = document.getElementById("newSupplierName");
+    const name = nameInput.value.trim().toUpperCase();
+    if (!name) return alert("Ange ett leverantörsnamn!");
+    const editingName = nameInput.dataset.editing;
+    if (editingName && editingName !== name) delete allSuppliers[editingName];
+    nameInput.dataset.editing = "";
+
+    allSuppliers[name] = {
+        email: document.getElementById("newSupplierEmail").value.trim(),
+        phone: document.getElementById("newSupplierPhone").value.trim(),
+        contact: document.getElementById("newSupplierContact").value.trim(),
+        address: document.getElementById("newSupplierAddress").value.trim(),
+        extra: document.getElementById("newSupplierExtra").value.trim()
+    };
+
+    await saveSuppliers();
+    showToast(`✅ Leverantör ${name} sparad!`, "success");
+
+    document.getElementById("newSupplierName").value = "";
+    document.getElementById("newSupplierEmail").value = "";
+    document.getElementById("newSupplierPhone").value = "";
+    document.getElementById("newSupplierContact").value = "";
+    document.getElementById("newSupplierAddress").value = "";
+    document.getElementById("newSupplierExtra").value = "";
+    document.getElementById("newSupplierForm").classList.add("hidden");
+
+    renderSupplierList();
+}
+
+async function deleteSupplier(name) {
+    const ok = await showConfirm(`Radera leverantören ${name}?`, { confirmText: "Ja, radera", danger: true, icon: "🗑" });
+    if (!ok) return;
+    delete allSuppliers[name];
+    await saveSuppliers();
+    showToast(`✅ ${name} raderad`, "success");
+    renderSupplierList();
+}
+
+async function applySupplierInfoToAllItems() {
+    const ok = await showConfirm(`Uppdatera leverantörsinfo på alla artiklar från leverantörsboken?\nDetta skriver över befintlig kontaktinfo på artiklarna.`, { confirmText: "Kör!", icon: "🔄" });
+    if (!ok) return;
+
+    let updated = 0;
+    for (const item of items) {
+        const name = (item.supplier || "").toUpperCase().trim();
+        if (!name || !allSuppliers[name]) continue;
+
+        const sup = allSuppliers[name];
+        await itemsCol.doc(item.id).update({
+            supplierEmail: sup.email || "",
+            supplierPhone: sup.phone || "",
+            supplierContact: sup.contact || "",
+            supplierAddress: sup.address || "",
+            supplierExtra: sup.extra || ""
+        });
+        updated++;
+    }
+
+    showToast(`✅ ${updated} artiklar uppdaterade!`, "success");
+}
+
+async function importSuppliersFromItems() {
+    const ok = await showConfirm(`Importera alla leverantörer från dina befintliga artiklar?\nDetta fyller i e-post, telefon och kontaktperson automatiskt.`, { confirmText: "Importera", icon: "📥" });
+    if (!ok) return;
+
+    let count = 0;
+    items.forEach(item => {
+        const name = (item.supplier || "").toUpperCase().trim();
+        if (!name || name === "ÖVRIGT") return;
+        if (!allSuppliers[name]) {
+            allSuppliers[name] = {
+                email: item.supplierEmail || "",
+                phone: item.supplierPhone || "",
+                contact: item.supplierContact || "",
+                address: item.supplierAddress || "",
+                extra: item.supplierExtra || ""
+            };
+            count++;
+        }
+    });
+
+    await saveSuppliers();
+    showToast(`✅ ${count} leverantörer importerade!`, "success");
+    renderSupplierList();
+}
+
+function openEditSupplier(name) {
+    const sup = allSuppliers[name];
+    if (!sup) return;
+    document.getElementById("editSupplierOriginalName").value = name;
+    document.getElementById("editSupplierNameField").value = name;
+    document.getElementById("editSupplierEmailField").value = sup.email || "";
+    document.getElementById("editSupplierPhoneField").value = sup.phone || "";
+    document.getElementById("editSupplierContactField").value = sup.contact || "";
+    document.getElementById("editSupplierAddressField").value = sup.address || "";
+    document.getElementById("editSupplierExtraField").value = sup.extra || "";
+    document.getElementById("editSupplierModal").classList.remove("hidden");
+}
+
+function closeEditSupplierModal() {
+    document.getElementById("editSupplierModal").classList.add("hidden");
+}
+
+async function saveEditedSupplier() {
+    const originalName = document.getElementById("editSupplierOriginalName").value;
+    const newName = document.getElementById("editSupplierNameField").value.trim().toUpperCase();
+    if (!newName) return alert("Ange ett leverantörsnamn!");
+
+    if (originalName !== newName) delete allSuppliers[originalName];
+
+    allSuppliers[newName] = {
+        email: document.getElementById("editSupplierEmailField").value.trim(),
+        phone: document.getElementById("editSupplierPhoneField").value.trim(),
+        contact: document.getElementById("editSupplierContactField").value.trim(),
+        address: document.getElementById("editSupplierAddressField").value.trim(),
+        extra: document.getElementById("editSupplierExtraField").value.trim()
+    };
+
+    await saveSuppliers();
+
+    let updated = 0;
+    for (const item of items) {
+        const itemSupplier = (item.supplier || "").toUpperCase().trim();
+        if (itemSupplier !== originalName && itemSupplier !== newName) continue;
+        await itemsCol.doc(item.id).update({
+            supplier: newName,
+            supplierEmail: allSuppliers[newName].email || "",
+            supplierPhone: allSuppliers[newName].phone || "",
+            supplierContact: allSuppliers[newName].contact || "",
+            supplierAddress: allSuppliers[newName].address || "",
+            supplierExtra: allSuppliers[newName].extra || ""
+        });
+        updated++;
+    }
+
+    showToast(`✅ ${newName} sparad – ${updated} artiklar uppdaterade!`, "success");
+    closeEditSupplierModal();
+    renderSupplierList();
+}
+
+// Backup så funktionen alltid finns
+window.closeNewOrderModal = closeNewOrderModal;
+</script>
+</body>
+</html>
